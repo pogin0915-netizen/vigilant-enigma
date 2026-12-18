@@ -65,3 +65,4 @@ The first constellation showed every word at once. The user supplied a screen re
 - Added `src/core/perf/frameMeter.ts` (FramePacer, FrameMeter, adaptQuality) with 15 tests. A first pacer compared against the last render time and dropped frames under +-1 ms jitter; replaced with a schedule-based pacer.
 - Lyrics: parallel lookup, timeout, memory cache, negative cache (+3 tests).
 - No device or emulator was available; none of the above is measured on hardware.
+- Themes stage 1: core theme validation/import/export, background gradient in the Skia view, settings migration, Settings > Theme. Pushed branch to GitHub after the account was connected. Actions could not be triggered from the session (token invalid for gh), so the APK workflow still has to be run manually.

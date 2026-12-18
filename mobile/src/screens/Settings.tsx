@@ -1,7 +1,8 @@
 import { PROVIDER_CAPABILITIES } from "@sonora/core/providers/capabilities";
 import type { ProviderId } from "@sonora/core/providers/types";
 import React, { useState } from "react";
-import { Pressable, ScrollView, Switch, Text, View } from "react-native";
+import { Pressable, ScrollView, Share, Switch, Text, TextInput, View } from "react-native";
+import { exportTheme, importTheme } from "@sonora/core/theme/theme";
 import { FPS_TARGETS, type FpsTarget } from "@sonora/core/perf/frameMeter";
 import { perfStore } from "../state/perf";
 import { lyricsCacheInfo, lyricsService } from "../platform/lyrics";
@@ -87,6 +88,10 @@ export function SettingsScreen() {
         </View>
       </Section>
 
+      <Section title="Theme">
+        <ThemeBox onMessage={setMsg} />
+      </Section>
+
       <Section title="Display and performance">
         <View style={{ paddingHorizontal: space.lg, gap: space.md }}>
           <Text style={type.body}>Frame-rate target</Text>
@@ -135,6 +140,62 @@ export function SettingsScreen() {
       {msg ? <Text style={[type.small, { paddingHorizontal: space.lg }]}>{msg}</Text> : null}
       <Text style={[type.tiny, { paddingHorizontal: space.lg, marginTop: space.lg }]}>Sonora 0.1.0</Text>
     </ScrollView>
+  );
+}
+
+const BACKGROUNDS: { name: string; bg: string; bgTo: string }[] = [
+  { name: "Black", bg: "#000000", bgTo: "#000000" },
+  { name: "Midnight", bg: "#05060f", bgTo: "#101a3a" },
+  { name: "Dusk", bg: "#120817", bgTo: "#3a1646" },
+  { name: "Forest", bg: "#020805", bgTo: "#0c2a1c" },
+  { name: "Ember", bg: "#0a0402", bgTo: "#3a1406" },
+];
+
+function ThemeBox({ onMessage }: { onMessage: (m: string) => void }) {
+  const st = useStore(settingsStore);
+  const [text, setText] = useState("");
+  return (
+    <View style={{ paddingHorizontal: space.lg, gap: space.md }}>
+      <Text style={type.body}>Background</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+        {BACKGROUNDS.map((b) => {
+          const on = st.constellation.bg === b.bg && st.constellation.bgTo === b.bgTo;
+          return (
+            <Pressable key={b.name} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => settings.setConstellation({ bg: b.bg, bgTo: b.bgTo })} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, backgroundColor: b.bgTo, borderWidth: 2, borderColor: on ? colors.accent : "rgba(255,255,255,0.18)" }}>
+              <Text style={{ color: "#fff" }}>{b.name}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Button
+        label="Share current theme as text"
+        kind="ghost"
+        onPress={() => {
+          const c = st.constellation;
+          void Share.share({ message: exportTheme("My theme", c) });
+        }}
+      />
+      <TextInput
+        value={text}
+        onChangeText={setText}
+        placeholder="Paste theme text here"
+        placeholderTextColor="rgba(255,255,255,0.4)"
+        multiline
+        style={{ color: colors.text, backgroundColor: colors.surface, borderRadius: radius.md, padding: space.md, minHeight: 64 }}
+        accessibilityLabel="Theme text to import"
+      />
+      <Button
+        label="Import theme"
+        kind="ghost"
+        onPress={() => {
+          const r = importTheme(text);
+          if (!r.ok) return onMessage(r.error);
+          settings.applyTheme(r.theme.fields);
+          setText("");
+          onMessage(`Applied theme “${r.theme.name}”.`);
+        }}
+      />
+    </View>
   );
 }
 

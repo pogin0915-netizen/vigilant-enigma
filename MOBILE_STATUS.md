@@ -12,7 +12,7 @@ The task asked to convert an "existing Sonora project". No Sonora code existed (
 ## What was actually run
 | Check | Result |
 |---|---|
-| `npx vitest run` (root, shared core) | 206/206 pass (18 added on the overhaul branch: pacer, meter, adaptive quality, LRCLIB parallel lookup, negative cache) |
+| `npx vitest run` (root, shared core) | 211/211 pass (23 added on the overhaul branch: pacer, meter, adaptive quality, LRCLIB parallel lookup, negative cache) |
 | `tsc --noEmit` in `mobile/` | clean |
 | `expo export --platform android` (Metro + Hermes) | succeeds, 3.5 MB `.hbc` bundle |
 | `expo prebuild --platform android` | succeeds; manifest inspected (see below) |
@@ -52,4 +52,5 @@ See `mobile/README.md`. Shortest route: push the repo to GitHub and run the "And
 - **Per-frame waste removed**: Skia color objects cached; manual-position JSON key cached (it was stringified every frame per phrase); `LyricsTimeline.stateOf` no longer does an O(n) `indexOf`.
 - **Lyrics**: LRCLIB exact lookup and search run in parallel; 8 s request timeout; in-memory cache over AsyncStorage; 30 min negative cache for genuine "not found" (network errors are never cached); cache size readout.
 - Test environment limits unchanged: no Android SDK and Google Maven/dl.google.com blocked by the sandbox proxy, so **no Gradle build and no APK**. The Hermes bundle (`expo export --platform android`) succeeds.
-- Not implemented on this branch yet: visualizer, themes studio, constellation editor upgrades (resize/rotate/3D/particles), EQ/crossfade/ReplayGain, widgets, universal search providers, Now Playing redesign. See MOBILE_NEXT_STEPS.md.
+- **Themes (first stage)**: background presets with vertical gradients, validated theme import/export as pasted text (`src/core/theme/theme.ts`, 5 tests), saved-settings migration so older saves never produce undefined fields. Not yet: typography, node appearance, blur/transparency, color pickers.
+- Not implemented on this branch yet: visualizer, full themes studio, constellation editor upgrades (resize/rotate/3D/particles), EQ/crossfade/ReplayGain, widgets, universal search providers, Now Playing redesign. See MOBILE_NEXT_STEPS.md.

@@ -41,7 +41,7 @@ import { useStore } from "../util/store";
  * Timing comes only from the lyrics (real, or estimated and labelled as such in the UI).
  * The edge glow pulses with word onsets, i.e. it is driven by the lyrics, not by the audio.
  */
-const BG = "#000000";
+const BG = "#000000"; // fallback; the real background comes from settings (bg / bgTo)
 const DEFAULT_SAFE: Insets = { top: 28, right: 18, bottom: 28, left: 18 };
 const GROWTH_SAFE: Insets = { top: 44, right: 22, bottom: 44, left: 22 };
 const EDGE_BAND = 44;
@@ -175,6 +175,9 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
     let fading: { index: number; at: number } | undefined;
     let lastLine = -2;
     let colorKey = "";
+    let bgKey = "";
+    let bgShader: SkShader | undefined;
+    const bgPaint = Skia.Paint();
     let accentHex = "#e6d3a3";
     let litHex = "#fff6dc";
 
@@ -405,15 +408,26 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
       }
 
       const ck = L.cs.color;
-      if (ck !== colorKey) {
+      const bgTop = L.cs.bg ?? BG;
+      const bgBottom = L.cs.bgTo ?? bgTop;
+      const nextKey = `${ck}|${bgTop}|${bgBottom}`;
+      if (nextKey !== bgKey) {
+        bgKey = nextKey;
         colorKey = ck;
         accentHex = ck;
         litHex = mixHex(ck, "#ffffff", 0.55);
-        kit.edgeShaders = makeEdgeShaders(w, h, ck);
+        kit.edgeShaders = makeEdgeShaders(w, h, ck, mixHex(bgTop, bgBottom, 0.5));
+        bgShader =
+          bgTop === bgBottom ? undefined : Skia.Shader.MakeLinearGradient({ x: 0, y: 0 }, { x: 0, y: h }, [Skia.Color(bgTop), Skia.Color(bgBottom)], null, TileMode.Clamp);
       }
 
       const canvas = recorder.beginRecording(rect);
-      canvas.drawColor(skColor(BG));
+      if (bgShader) {
+        bgPaint.setShader(bgShader);
+        canvas.drawRect(rect, bgPaint);
+      } else {
+        canvas.drawColor(skColor(bgTop));
+      }
 
       const activeLine = timeline.activeLineIndex(posMs);
       if (activeLine !== lastLine) {
@@ -505,7 +519,7 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
 
   return (
     <View
-      style={[{ flex: 1, backgroundColor: BG }, style]}
+      style={[{ flex: 1, backgroundColor: cs.bg ?? BG }, style]}
       onLayout={(e) => setSize({ w: Math.round(e.nativeEvent.layout.width), h: Math.round(e.nativeEvent.layout.height) })}
       onStartShouldSetResponder={() => live.current.editing}
       onMoveShouldSetResponder={() => live.current.editing}
@@ -599,8 +613,8 @@ function makeKit(w: number, h: number): Kit {
   return { fonts: new Map(), fill, stroke, glowSoft, glowWide, edgeShaders: makeEdgeShaders(w, h, "#e6d3a3"), star: makeStarPath() };
 }
 
-function makeEdgeShaders(w: number, h: number, hex: string): SkShader[] {
-  const colors = [Skia.Color(hex), Skia.Color(mixHex(hex, BG, 0.72)), Skia.Color(BG)];
+function makeEdgeShaders(w: number, h: number, hex: string, bg: string = BG): SkShader[] {
+  const colors = [Skia.Color(hex), Skia.Color(mixHex(hex, bg, 0.72)), Skia.Color(bg)];
   const stops = [0, 0.25, 1];
   const band = EDGE_BAND;
   const g = (x0: number, y0: number, x1: number, y1: number) => Skia.Shader.MakeLinearGradient({ x: x0, y: y0 }, { x: x1, y: y1 }, colors, stops, TileMode.Clamp);

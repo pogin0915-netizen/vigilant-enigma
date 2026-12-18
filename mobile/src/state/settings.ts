@@ -14,6 +14,9 @@ export interface ConstellationSettings {
   starfield: boolean;
   particles: boolean;
   edgeGlow: boolean;
+  /** Background top / bottom colors (#rrggbb). Equal values give a flat background. */
+  bg: string;
+  bgTo: string;
   /** Time a sung word takes to shrink from big to its small resting size, ms. */
   pastFadeMs: number;
 }
@@ -55,6 +58,8 @@ export const DEFAULT_CONSTELLATION: ConstellationSettings = {
   particles: false,
   edgeGlow: true,
   pastFadeMs: 700,
+  bg: "#000000",
+  bgTo: "#000000",
 };
 
 export const BUILT_IN_PRESETS: Preset[] = [
@@ -90,6 +95,10 @@ export const settings = {
   deletePreset(id: string) {
     settingsStore.set((s) => ({ presets: s.presets.filter((p) => p.id !== id) }));
   },
+  /** Apply an imported/validated theme on top of the current constellation settings. */
+  applyTheme(fields: Partial<ConstellationSettings>) {
+    settingsStore.set((s) => ({ constellation: { ...s.constellation, ...fields } }));
+  },
   applyPreset(p: Preset) {
     settingsStore.set({ constellation: { ...DEFAULT_CONSTELLATION, ...p.settings } });
   },
@@ -113,6 +122,16 @@ export const settings = {
   },
 };
 
+/** Saved settings from older builds lack newer fields; fill them from defaults so nothing is ever undefined. */
+function migrate(raw: unknown): Partial<SettingsState> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Partial<SettingsState>;
+  const out: Partial<SettingsState> = { ...r };
+  if (r.constellation && typeof r.constellation === "object") out.constellation = { ...DEFAULT_CONSTELLATION, ...r.constellation };
+  if (Array.isArray(r.presets)) out.presets = r.presets.map((p) => ({ ...p, settings: { ...DEFAULT_CONSTELLATION, ...p.settings } }));
+  return out;
+}
+
 export function hydrateSettings(): Promise<void> {
-  return persistStore(settingsStore, "sonora.settings.v2");
+  return persistStore(settingsStore, "sonora.settings.v2", migrate);
 }
