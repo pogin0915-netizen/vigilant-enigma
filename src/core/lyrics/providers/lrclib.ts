@@ -76,7 +76,8 @@ export class LrclibProvider implements LyricsProvider {
     const headers = { "Lrclib-Client": this.userAgent };
     const out = new Map<string, LyricsCandidate>();
 
-    if (query.durationMs !== undefined) {
+    const exact = async (): Promise<void> => {
+      if (query.durationMs === undefined) return;
       const p = new URLSearchParams({
         track_name: query.title,
         artist_name: query.artist,
@@ -90,20 +91,26 @@ export class LrclibProvider implements LyricsProvider {
       } else if (res.status !== 404) {
         throw new Error(`LRCLIB responded ${res.status}`);
       }
-    }
-
-    const sp = new URLSearchParams({ track_name: query.title, artist_name: query.artist });
-    const res = await this.fetchFn(`${BASE}/search?${sp}`, { headers, signal });
-    if (!res.ok) {
-      if (out.size > 0) return [...out.values()];
-      throw new Error(`LRCLIB responded ${res.status}`);
-    }
-    const body = (await res.json()) as unknown;
-    if (Array.isArray(body)) {
-      for (const rec of body) {
-        const c = toCandidate(rec as LrclibRecord);
-        if (c && !out.has(c.providerId)) out.set(c.providerId, c);
+    };
+    const search = async (): Promise<void> => {
+      const sp = new URLSearchParams({ track_name: query.title, artist_name: query.artist });
+      const res = await this.fetchFn(`${BASE}/search?${sp}`, { headers, signal });
+      if (!res.ok) throw new Error(`LRCLIB responded ${res.status}`);
+      const body = (await res.json()) as unknown;
+      if (Array.isArray(body)) {
+        for (const rec of body) {
+          const c = toCandidate(rec as LrclibRecord);
+          if (c && !out.has(c.providerId)) out.set(c.providerId, c);
+        }
       }
+    };
+
+    // Both requests go out together (roughly halves the wait). Either one succeeding is enough;
+    // an exact hit is kept first so ranking ties favour it.
+    const [e, s] = await Promise.allSettled([exact(), search()]);
+    if (out.size === 0) {
+      const failure = [e, s].find((r): r is PromiseRejectedResult => r.status === "rejected");
+      if (failure) throw failure.reason instanceof Error ? failure.reason : new Error(String(failure.reason));
     }
     return [...out.values()];
   }

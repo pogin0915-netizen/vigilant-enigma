@@ -2,7 +2,7 @@ import { QueuePlayer, type QueuePlayerState } from "@sonora/core/playback/native
 import type { Track } from "@sonora/core/providers/types";
 import { setAudioModeAsync } from "expo-audio";
 import { useEffect, useState } from "react";
-import { PermissionsAndroid, Platform } from "react-native";
+import { AppState, PermissionsAndroid, Platform } from "react-native";
 import { library } from "../state/library";
 import { ExpoPlaylist } from "./ExpoPlaylist";
 
@@ -58,8 +58,26 @@ export function usePosition(intervalMs = 250): number {
     const p = getPlayer();
     const tick = () => setPos(p.clock.getPositionMs());
     tick();
-    const id = setInterval(tick, intervalMs);
-    return () => clearInterval(id);
+    // No timer while the app is in the background or playback is not running: saves battery during idle/paused states.
+    let id: ReturnType<typeof setInterval> | undefined;
+    const stop = () => {
+      if (id !== undefined) clearInterval(id);
+      id = undefined;
+    };
+    const sync = () => {
+      const run = AppState.currentState === "active" && p.getState().status === "playing";
+      if (run && id === undefined) id = setInterval(tick, intervalMs);
+      else if (!run) stop();
+      tick();
+    };
+    sync();
+    const unsubPlayer = p.subscribe(sync);
+    const sub = AppState.addEventListener("change", sync);
+    return () => {
+      stop();
+      unsubPlayer();
+      sub.remove();
+    };
   }, [intervalMs]);
   return pos;
 }

@@ -55,6 +55,9 @@ export interface LyricsServiceOptions {
 export class LyricsService {
   private readonly maxAge: number;
   private readonly now: () => number;
+  /** In-memory only: tracks that recently had no usable result, so opening them again does not hit the network each time. */
+  private readonly misses = new Map<string, number>();
+  static readonly MISS_TTL_MS = 30 * 60 * 1000;
 
   constructor(
     private readonly providers: LyricsProvider[],
@@ -71,6 +74,11 @@ export class LyricsService {
     const cached = await this.store.get(key);
     if (cached && !opts.refresh && (cached.manual || this.now() - cached.fetchedAt < this.maxAge)) {
       return { kind: "found", lyrics: cached.lyrics, confidence: cached.confidence, fromCache: true, manual: cached.manual };
+    }
+
+    const missAt = this.misses.get(key);
+    if (!cached && !opts.refresh && missAt !== undefined && this.now() - missAt < LyricsService.MISS_TTL_MS) {
+      return { kind: "none", providerErrors: [] };
     }
 
     const errors: string[] = [];
@@ -98,7 +106,11 @@ export class LyricsService {
       (c) => c.lyrics?.syncLevel ?? "none",
     );
     const best = ranked[0];
-    if (!best) return { kind: "none", providerErrors: errors };
+    if (!best) {
+      // Remember only genuine "nothing found" answers; a network failure must be retried next time.
+      if (errors.length === 0) this.misses.set(key, this.now());
+      return { kind: "none", providerErrors: errors };
+    }
 
     if (best.match.score >= AUTO_ACCEPT_CONFIDENCE) {
       if (best.item.instrumental && !best.item.lyrics) return { kind: "instrumental" };
@@ -114,7 +126,9 @@ export class LyricsService {
 
   /** The user picked a result themselves (or pasted their own lyrics). Kept until explicitly cleared. */
   async saveManual(query: TrackQuery, lyrics: Lyrics): Promise<void> {
-    await this.store.put(lyricsCacheKey(query), { lyrics, confidence: 1, fetchedAt: this.now(), manual: true });
+    const key = lyricsCacheKey(query);
+    this.misses.delete(key);
+    await this.store.put(key, { lyrics, confidence: 1, fetchedAt: this.now(), manual: true });
   }
 
   async forget(query: TrackQuery): Promise<void> {
@@ -122,6 +136,7 @@ export class LyricsService {
   }
 
   async clearCache(): Promise<void> {
+    this.misses.clear();
     await this.store.clear();
   }
 }

@@ -12,6 +12,8 @@ export interface TimedWord {
   timing: TimingKind;
   /** True when the word has its own timestamps (genuine or estimated), not just its line's. */
   wordLevel: boolean;
+  /** Position of this word in `LyricsTimeline.words`. */
+  order: number;
   syllables?: { startMs: number; endMs: number }[];
 }
 
@@ -61,6 +63,7 @@ export class LyricsTimeline {
           endMs: end,
           timing: w.timing,
           wordLevel: hasOwn,
+          order: this.words.length,
         };
         if (w.syllables && w.syllables.length > 0) {
           tw.syllables = w.syllables.map((s, si) => {
@@ -119,7 +122,7 @@ export class LyricsTimeline {
     }
     if (endMs <= startMs) {
       // Zero-length word (no known end): current until the next word/line begins.
-      const nextStart = this.words[this.words.indexOf(word) + 1]?.startMs;
+      const nextStart = this.words[word.order + 1]?.startMs;
       const stillCurrent = nextStart === undefined || positionMs < nextStart;
       return stillCurrent
         ? { phase: "current", progress: 1, ...this.fullSyllables(word) }

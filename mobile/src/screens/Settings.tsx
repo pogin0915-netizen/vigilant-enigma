@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { FPS_TARGETS, type FpsTarget } from "@sonora/core/perf/frameMeter";
 import { perfStore } from "../state/perf";
-import { lyricsService } from "../platform/lyrics";
+import { lyricsCacheInfo, lyricsService } from "../platform/lyrics";
 import { getPlayer } from "../platform/player";
 import { library, libraryStore } from "../state/library";
 import { settings, settingsStore } from "../state/settings";
@@ -68,7 +68,15 @@ export function SettingsScreen() {
               setMsg("Lyrics cache cleared.");
             }}
           />
-          <Text style={type.tiny}>Lyrics are looked up on LRCLIB (lrclib.net).</Text>
+          <Button
+            label="Show lyrics cache size"
+            kind="ghost"
+            onPress={async () => {
+              const i = await lyricsCacheInfo();
+              setMsg(`Lyrics cache: ${i.entries} songs, ${(i.bytes / 1024).toFixed(0)} KB. Cached songs work offline.`);
+            }}
+          />
+          <Text style={type.tiny}>Lyrics are looked up on LRCLIB (lrclib.net). Requests time out after 8 s and fall back to the cache.</Text>
         </View>
       </Section>
 

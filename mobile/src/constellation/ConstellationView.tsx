@@ -378,7 +378,9 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
       const L = live.current;
       const reduced = L.reduced;
       vsync.record(t); // every display callback, whether or not a frame is drawn: estimates the real refresh rate
-      const target = reduced ? 30 : L.fpsTarget;
+      // Paused/idle and not editing: nothing moves except ambient glow, so draw rarely instead of at full rate.
+      const idle = !L.editing && player.getState().status !== "playing";
+      const target = idle ? 15 : reduced ? 30 : L.fpsTarget;
       if (pacer.target !== target) pacer.setTarget(target);
       if (!pacer.shouldRender(t)) return;
       const cpuStart = globalThis.performance?.now?.() ?? 0;

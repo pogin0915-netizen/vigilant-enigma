@@ -19,9 +19,9 @@ export function isFpsTarget(v: unknown): v is FpsTarget {
  */
 export class FramePacer {
   private due = 0;
-  constructor(public target: FpsTarget = 60) {}
+  constructor(public target: number = 60) {}
 
-  setTarget(target: FpsTarget): void {
+  setTarget(target: number): void {
     this.target = target;
     this.due = 0;
   }

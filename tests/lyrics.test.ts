@@ -310,3 +310,49 @@ describe("LRCLIB provider and service (mock HTTP, not the live API)", () => {
     expect(await new LyricsService([p], new MemoryLyricsStore()).find(query)).toEqual({ kind: "instrumental" });
   });
 });
+
+describe("LRCLIB parallel lookup and negative cache", () => {
+  const q = { title: "Song", artist: "Band", durationMs: 200000 };
+  it("falls back to search results when the exact lookup errors", async () => {
+    const { LrclibProvider } = await import("../src/core/lyrics/providers/lrclib");
+    const rec = { id: 1, trackName: "Song", artistName: "Band", duration: 200, instrumental: false, plainLyrics: "la la", syncedLyrics: null };
+    const p = new LrclibProvider(async (url) => (url.includes("/get?") ? { ok: false, status: 500, json: async () => ({}) } : { ok: true, status: 200, json: async () => [rec] }));
+    const r = await p.search(q);
+    expect(r).toHaveLength(1);
+  });
+  it("throws when both requests fail", async () => {
+    const { LrclibProvider } = await import("../src/core/lyrics/providers/lrclib");
+    const p = new LrclibProvider(async () => {
+      throw new Error("offline");
+    });
+    await expect(p.search(q)).rejects.toThrow("offline");
+  });
+  it("does not re-query providers for a recent genuine miss, but retries after network errors", async () => {
+    const { LyricsService, MemoryLyricsStore } = await import("../src/core/lyrics/service");
+    let calls = 0;
+    let fail = false;
+    const provider = {
+      name: "t",
+      async search() {
+        calls++;
+        if (fail) throw new Error("net");
+        return [];
+      },
+    };
+    let t = 0;
+    const svc = new LyricsService([provider], new MemoryLyricsStore(), { now: () => t });
+    await svc.find(q);
+    await svc.find(q);
+    expect(calls).toBe(1);
+    t += LyricsService.MISS_TTL_MS + 1;
+    await svc.find(q);
+    expect(calls).toBe(2);
+    await svc.find(q, { refresh: true });
+    expect(calls).toBe(3);
+    const svc2 = new LyricsService([provider], new MemoryLyricsStore(), { now: () => t });
+    fail = true;
+    await svc2.find(q);
+    await svc2.find(q);
+    expect(calls).toBe(5);
+  });
+});
