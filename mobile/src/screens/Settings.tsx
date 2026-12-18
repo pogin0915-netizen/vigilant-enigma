@@ -1,7 +1,9 @@
 import { PROVIDER_CAPABILITIES } from "@sonora/core/providers/capabilities";
 import type { ProviderId } from "@sonora/core/providers/types";
 import React, { useState } from "react";
-import { ScrollView, Switch, Text, View } from "react-native";
+import { Pressable, ScrollView, Switch, Text, View } from "react-native";
+import { FPS_TARGETS, type FpsTarget } from "@sonora/core/perf/frameMeter";
+import { perfStore } from "../state/perf";
 import { lyricsService } from "../platform/lyrics";
 import { getPlayer } from "../platform/player";
 import { library, libraryStore } from "../state/library";
@@ -77,6 +79,31 @@ export function SettingsScreen() {
         </View>
       </Section>
 
+      <Section title="Display and performance">
+        <View style={{ paddingHorizontal: space.lg, gap: space.md }}>
+          <Text style={type.body}>Frame-rate target</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+            {([0, ...FPS_TARGETS] as FpsTarget[]).map((f) => (
+              <Pressable
+                key={f}
+                accessibilityRole="button"
+                accessibilityState={{ selected: st.fpsTarget === f }}
+                onPress={() => settings.set({ fpsTarget: f })}
+                style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, backgroundColor: st.fpsTarget === f ? colors.accent : colors.surfaceStrong }}
+              >
+                <Text style={{ color: st.fpsTarget === f ? "#0a0d16" : colors.text }}>{f === 0 ? "Max" : f}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={type.tiny}>
+            This is a cap, not a promise. Android and the display decide the real refresh rate, and many phones only run 60 Hz. Turn on the FPS monitor to see what is actually drawn.
+          </Text>
+          <Row label="Adaptive quality" hint="Turns off glow effects automatically if the frame rate stays well below the target, and restores them when there is headroom." value={st.adaptiveQuality} onChange={(v) => settings.set({ adaptiveQuality: v })} />
+          <Row label="Show FPS monitor" hint="Overlay on the constellation: measured fps, observed display rate, slowest frame, drawing time." value={st.showFps} onChange={(v) => settings.set({ showFps: v })} />
+          <LastMeasurement />
+        </View>
+      </Section>
+
       <Section title="Playback history">
         <View style={{ paddingHorizontal: space.lg, gap: space.md }}>
           <Row label="Remember what I play" value={lib.historyEnabled} onChange={(v) => library.setHistoryEnabled(v)} />
@@ -100,6 +127,16 @@ export function SettingsScreen() {
       {msg ? <Text style={[type.small, { paddingHorizontal: space.lg }]}>{msg}</Text> : null}
       <Text style={[type.tiny, { paddingHorizontal: space.lg, marginTop: space.lg }]}>Sonora 0.1.0</Text>
     </ScrollView>
+  );
+}
+
+function LastMeasurement() {
+  const p = useStore(perfStore);
+  if (p.render.sampleCount < 2) return <Text style={type.tiny}>No measurement yet. Enable the monitor and open the constellation.</Text>;
+  return (
+    <Text style={type.tiny}>
+      Last measurement: {p.render.fps.toFixed(1)} fps drawn, display about {p.observedDisplayHz.toFixed(0)} Hz, worst frame {p.render.worstFrameMs.toFixed(0)} ms, quality {p.quality}/2.
+    </Text>
   );
 }
 

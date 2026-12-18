@@ -1,4 +1,5 @@
 import type { ConnectionDensity, LayoutKind } from "@sonora/core/constellation/types";
+import type { FpsTarget } from "@sonora/core/perf/frameMeter";
 import { createStore, persistStore } from "../util/store";
 
 export interface ConstellationSettings {
@@ -35,6 +36,12 @@ export interface SettingsState {
   manualNodes: Record<string, Record<string, { x: number; y: number }>>;
   /** Personal timing nudge per track in ms (never replaces provider data). */
   timingOffsets: Record<string, number>;
+  /** Frame-rate cap for the constellation. 0 = every display refresh. The display may refuse higher rates; see the FPS monitor. */
+  fpsTarget: FpsTarget;
+  /** Lower decorative effects automatically when the measured frame rate stays under the target. */
+  adaptiveQuality: boolean;
+  /** Show the live FPS overlay on the constellation. */
+  showFps: boolean;
 }
 
 export const DEFAULT_CONSTELLATION: ConstellationSettings = {
@@ -67,6 +74,9 @@ export const settingsStore = createStore<SettingsState>({
   reducedMotion: false,
   manualNodes: {},
   timingOffsets: {},
+  fpsTarget: 60,
+  adaptiveQuality: true,
+  showFps: false,
 });
 
 export const settings = {

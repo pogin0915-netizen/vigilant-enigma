@@ -2,6 +2,7 @@ import { buildScenes } from "@sonora/core/constellation/graph";
 import { GROWTH_BIG, labelOffset, starRadius } from "@sonora/core/constellation/growth";
 import { layoutScene, toNormalized, type LayoutInput } from "@sonora/core/constellation/layout";
 import { hashSeed, mulberry32 } from "@sonora/core/constellation/rng";
+import { adaptQuality, FrameMeter, FramePacer, type AdaptState } from "@sonora/core/perf/frameMeter";
 import { DEFAULT_REVEAL, onsetEnergy, pickScene, revealEdge, revealNode, sceneTimes, type RevealNode, type RevealStyle } from "@sonora/core/constellation/reveal";
 import type { Insets, LayoutResult, PlacedNode } from "@sonora/core/constellation/types";
 import type { LyricsTimeline, TimedWord } from "@sonora/core/lyrics/timeline";
@@ -24,9 +25,10 @@ import {
   type SkShader,
 } from "@shopify/react-native-skia";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { View, type GestureResponderEvent, type StyleProp, type ViewStyle } from "react-native";
+import { Text, View, type GestureResponderEvent, type StyleProp, type ViewStyle } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import { getPlayer } from "../platform/player";
+import { perfStore } from "../state/perf";
 import { settings, settingsStore, type ConstellationSettings } from "../state/settings";
 import { useStore } from "../util/store";
 
@@ -132,8 +134,8 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
   }, [lyrics]);
 
   // Everything the frame loop reads that changes without restarting the loop.
-  const live = useRef({ cs, manual, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine });
-  live.current = { cs, manual, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine };
+  const live = useRef({ cs, manual, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine, fpsTarget: st.fpsTarget, adaptive: st.adaptiveQuality, showFps: st.showFps });
+  live.current = { cs, manual, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine, fpsTarget: st.fpsTarget, adaptive: st.adaptiveQuality, showFps: st.showFps };
   const layouts = useRef<{ key: string; cache: Map<number, LayoutResult> }>({ key: "", cache: new Map() });
   const placedRef = useRef<{ nodes: PlacedNode[]; sceneIndex: number }>({ nodes: [], sceneIndex: 0 });
   /** Drag pointer = the label center, for every layout. */
@@ -148,8 +150,28 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
     const rect = Skia.XYWHRect(0, 0, w, h);
     const stars = makeStars(hashSeed(track.id), w, h);
     let raf = 0;
-    let lastT = 0;
+    const pacer = new FramePacer(60);
+    const meter = new FrameMeter(1000);
+    const vsync = new FrameMeter(1000);
+    let adapt: AdaptState = { quality: 2, lowSamples: 0, highSamples: 0 };
+    let quality: 0 | 1 | 2 = 2;
+    let lastPublish = 0;
+    let cpuSum = 0;
+    let cpuN = 0;
     let lastScene = -1;
+    // JSON.stringify of the manual positions used to run on every frame for every drawn phrase; cache it per object.
+    let manualRef: object | undefined;
+    let manualKey = "{}";
+    const colorCache = new Map<string, ReturnType<typeof Skia.Color>>();
+    const skColor = (hex: string) => {
+      let c = colorCache.get(hex);
+      if (!c) {
+        c = Skia.Color(hex);
+        if (colorCache.size > 256) colorCache.clear();
+        colorCache.set(hex, c);
+      }
+      return c;
+    };
     let fading: { index: number; at: number } | undefined;
     let lastLine = -2;
     let colorKey = "";
@@ -170,7 +192,11 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
       const L = live.current;
       const scene = scenes[sceneIndex];
       if (!scene) return undefined;
-      const key = `${L.cs.layout}|${L.cs.fontScale}|${density}|${w}x${h}|${JSON.stringify(L.manual ?? {})}|${L.safe.top}|${L.safe.bottom}`;
+      if (L.manual !== manualRef) {
+        manualRef = L.manual;
+        manualKey = JSON.stringify(L.manual ?? {});
+      }
+      const key = `${L.cs.layout}|${L.cs.fontScale}|${density}|${w}x${h}|${manualKey}|${L.safe.top}|${L.safe.bottom}`;
       if (layouts.current.key !== key) layouts.current = { key, cache: new Map() };
       let r = layouts.current.cache.get(sceneIndex);
       if (!r) {
@@ -259,17 +285,17 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
         const fy = second.y - uy * g1;
         const ex = sx + (fx - sx) * re.progress;
         const ey = sy + (fy - sy) * re.progress;
-        if (re.glow > 0.05) {
-          kit.glowSoft.setColor(Skia.Color(accentHex));
+        if (re.glow > 0.05 && quality >= 2) {
+          kit.glowSoft.setColor(skColor(accentHex));
           kit.glowSoft.setAlphaf(Math.min(1, re.glow * 0.4 * glowAmt) * alpha);
           canvas.drawLine(sx, sy, ex, ey, kit.glowSoft);
         }
-        kit.stroke.setColor(Skia.Color(re.progress < 1 ? litHex : accentHex));
+        kit.stroke.setColor(skColor(re.progress < 1 ? litHex : accentHex));
         kit.stroke.setAlphaf(Math.min(1, op));
         kit.stroke.setStrokeWidth(e.kind === "sequential" ? 1.1 : 0.8);
         canvas.drawLine(sx, sy, ex, ey, kit.stroke);
         if (re.progress < 1 && !staticMode) {
-          kit.fill.setColor(Skia.Color(litHex));
+          kit.fill.setColor(skColor(litHex));
           kit.fill.setAlphaf(Math.min(1, op));
           canvas.drawCircle(ex, ey, 1.8, kit.fill);
         }
@@ -287,20 +313,20 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
         const R = starRadius(ni.fs) * 1.3 * rv.starScale;
         const color = mixHex(accentHex, litHex, rv.emphasis);
 
-        if (rv.emphasis > 0.05 && !rv.arriving) {
-          kit.glowWide.setColor(Skia.Color(accentHex));
+        if (rv.emphasis > 0.05 && !rv.arriving && quality >= 2) {
+          kit.glowWide.setColor(skColor(accentHex));
           kit.glowWide.setAlphaf(Math.min(0.75, rv.emphasis * 0.45 * glowAmt) * alpha);
           canvas.drawCircle(ni.x, ni.y, R * 2.6, kit.glowWide);
         }
         canvas.save();
         canvas.translate(ni.x, ni.y);
         canvas.scale(R, R);
-        kit.fill.setColor(Skia.Color(color));
+        kit.fill.setColor(skColor(color));
         kit.fill.setAlphaf(op);
         canvas.drawPath(kit.star, kit.fill);
         canvas.restore();
         if (rv.ring > 0.02) {
-          kit.stroke.setColor(Skia.Color(accentHex));
+          kit.stroke.setColor(skColor(accentHex));
           kit.stroke.setAlphaf(rv.ring * 0.8 * alpha);
           kit.stroke.setStrokeWidth(1);
           canvas.drawCircle(ni.x, ni.y, R * 1.9, kit.stroke);
@@ -317,7 +343,7 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
           const sylProgress = state?.syllableProgress;
           if (sylTexts && sylProgress && sylTexts.length === sylProgress.length) {
             // real syllable timing: the word fills in syllable by syllable
-            kit.fill.setColor(Skia.Color(accentHex));
+            kit.fill.setColor(skColor(accentHex));
             kit.fill.setAlphaf(op * rv.labelOpacity * 0.7);
             canvas.drawText(ni.text, x0, base, kit.fill, font);
             let prefix = "";
@@ -329,7 +355,7 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
               if (p > 0) drawLit(canvas, kit.fill, litHex, ni.text, x0, base, font, left, segment * p, fs, alpha);
             });
           } else {
-            kit.fill.setColor(Skia.Color(color));
+            kit.fill.setColor(skColor(color));
             kit.fill.setAlphaf(op * rv.labelOpacity);
             canvas.drawText(ni.text, x0, base, kit.fill, font);
           }
@@ -338,7 +364,7 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
         if (L.editing || L.manual?.[n.id]) {
           const p = placedNodes.find((x) => x.id === n.id);
           if (p) {
-            kit.stroke.setColor(Skia.Color(L.manual?.[n.id] ? accentHex : "#ffffff"));
+            kit.stroke.setColor(skColor(L.manual?.[n.id] ? accentHex : "#ffffff"));
             kit.stroke.setAlphaf(L.manual?.[n.id] ? 0.55 : 0.18);
             kit.stroke.setStrokeWidth(1);
             canvas.drawRRect(Skia.RRectXY(Skia.XYWHRect(p.x - p.w / 2, p.y - p.h / 2, p.w, p.h), 6, 6), kit.stroke);
@@ -351,9 +377,12 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
       raf = requestAnimationFrame(frame);
       const L = live.current;
       const reduced = L.reduced;
-      const minDt = reduced ? 66 : 33; // ~15 fps when reduced motion, ~30 fps otherwise
-      if (t - lastT < minDt) return;
-      lastT = t;
+      vsync.record(t); // every display callback, whether or not a frame is drawn: estimates the real refresh rate
+      const target = reduced ? 30 : L.fpsTarget;
+      if (pacer.target !== target) pacer.setTarget(target);
+      if (!pacer.shouldRender(t)) return;
+      const cpuStart = globalThis.performance?.now?.() ?? 0;
+      meter.record(t, target > 0 ? 1000 / target : 0);
 
       const speed = reduced ? 0 : L.cs.animationSpeed;
       const posMs = player.clock.getPositionMs();
@@ -382,7 +411,7 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
       }
 
       const canvas = recorder.beginRecording(rect);
-      canvas.drawColor(Skia.Color(BG));
+      canvas.drawColor(skColor(BG));
 
       const activeLine = timeline.activeLineIndex(posMs);
       if (activeLine !== lastLine) {
@@ -391,17 +420,17 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
       }
 
       // --- optional starfield (off by default) --------------------------------------------------
-      if (L.cs.starfield) {
+      if (L.cs.starfield && quality >= 1) {
         for (const s of stars) {
           const tw = speed > 0 ? 0.65 + 0.35 * Math.sin(t * 0.001 * speed * s.rate + s.phase) : 0.8;
-          kit.fill.setColor(Skia.Color("#ffffff"));
+          kit.fill.setColor(skColor("#ffffff"));
           kit.fill.setAlphaf(s.alpha * tw);
           canvas.drawCircle(s.x, s.y, s.r, kit.fill);
         }
       }
 
       // --- screen-edge glow: pulses with word onsets (lyric-driven, not audio-driven) ------------
-      if (L.cs.edgeGlow) {
+      if (L.cs.edgeGlow && quality >= 1) {
         const pulse = reduced ? 0 : onsetEnergy(starts, posMs);
         const base = index >= 0 ? 0.3 + 0.55 * pulse : 0.12;
         const breathe = speed > 0 ? 0.06 * Math.sin(t * 0.002 * speed) : 0;
@@ -430,10 +459,30 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
       if (index >= 0) drawScene(canvas, index, alpha, posMs, activeLine, L, rs);
 
       picture.value = recorder.finishRecordingAsPicture();
+
+      cpuSum += (globalThis.performance?.now?.() ?? 0) - cpuStart;
+      cpuN++;
+      if (t - lastPublish >= 500) {
+        lastPublish = t;
+        const rs2 = meter.stats();
+        const hz = vsync.stats().fps;
+        if (L.adaptive && !reduced) {
+          adapt = adaptQuality(adapt, rs2.fps, target, hz > 0 ? hz : 60);
+          quality = adapt.quality;
+        } else {
+          quality = 2;
+        }
+        if (L.showFps) perfStore.set({ render: rs2, observedDisplayHz: hz, quality, frameCpuMs: cpuN ? cpuSum / cpuN : 0, active: true });
+        cpuSum = 0;
+        cpuN = 0;
+      }
     };
 
     raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      perfStore.set({ active: false });
+    };
   }, [size.w, size.h, scenes, times, starts, prevStart, timeline, wordMap, syllableText, lyrics, track.id, density, picture]);
 
   // ---- dragging words (edit mode) --------------------------------------------------------------
@@ -486,6 +535,23 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
       <Canvas style={{ flex: 1 }} pointerEvents="none">
         <Picture picture={picture} />
       </Canvas>
+      {st.showFps ? <FpsOverlay target={st.reducedMotion ? 30 : st.fpsTarget} /> : null}
+    </View>
+  );
+}
+
+/** Live measured numbers. "target" is what was asked for; "drawn" is what was actually rendered. */
+function FpsOverlay({ target }: { target: number }) {
+  const p = useStore(perfStore);
+  const r = p.render;
+  return (
+    <View pointerEvents="none" style={{ position: "absolute", top: 6, left: 8, backgroundColor: "rgba(0,0,0,0.55)", paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6 }}>
+      <Text style={{ color: "#9fe8a8", fontSize: 11, fontVariant: ["tabular-nums"] }}>
+        {r.fps.toFixed(0)} fps drawn · target {target === 0 ? "max" : target} · display ~{p.observedDisplayHz.toFixed(0)} Hz
+      </Text>
+      <Text style={{ color: "#cfd3e4", fontSize: 10, fontVariant: ["tabular-nums"] }}>
+        worst {r.worstFrameMs.toFixed(0)} ms · build {p.frameCpuMs.toFixed(1)} ms · quality {p.quality}/2
+      </Text>
     </View>
   );
 }
