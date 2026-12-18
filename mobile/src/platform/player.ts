@@ -1,4 +1,5 @@
 import { QueuePlayer, type QueuePlayerState } from "@sonora/core/playback/nativeQueue";
+import type { LyricsTimeline } from "@sonora/core/lyrics/timeline";
 import type { Track } from "@sonora/core/providers/types";
 import { setAudioModeAsync } from "expo-audio";
 import { useEffect, useState } from "react";
@@ -83,4 +84,20 @@ export async function ensureNotificationPermission(): Promise<void> {
 export function playTracks(tracks: Track[], index: number): void {
   void ensureNotificationPermission();
   void getPlayer().playQueue(tracks, index);
+}
+
+/**
+ * Index of the active lyric line. Unlike `usePosition`, the component only re-renders when the line CHANGES,
+ * not on every tick, so a long lyrics list is not re-rendered 7 times a second.
+ */
+export function useActiveLine(timeline: LyricsTimeline | undefined, intervalMs = 100): number {
+  const [line, setLine] = useState(-1);
+  useEffect(() => {
+    const p = getPlayer();
+    const tick = () => setLine(timeline ? timeline.activeLineIndex(p.clock.getPositionMs()) : -1);
+    tick();
+    const id = setInterval(tick, intervalMs);
+    return () => clearInterval(id);
+  }, [timeline, intervalMs]);
+  return line;
 }

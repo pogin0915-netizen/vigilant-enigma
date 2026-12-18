@@ -1,5 +1,16 @@
 import type { ConnectionDensity, LayoutKind } from "@sonora/core/constellation/types";
+import { isFpsTarget, isProfile, type FpsTarget, type PerfProfile } from "@sonora/core/perf/profiles";
 import { createStore, persistStore } from "../util/store";
+
+export interface PerfSettings {
+  profile: PerfProfile;
+  /** A request, not a guarantee: the display decides what can actually be shown. */
+  targetFps: FpsTarget;
+  /** Show the live frame-time readout on top of the constellation. */
+  overlay: boolean;
+}
+
+export const DEFAULT_PERF: PerfSettings = { profile: "balanced", targetFps: "auto", overlay: false };
 
 export interface ConstellationSettings {
   layout: LayoutKind;
@@ -25,6 +36,7 @@ export interface Preset {
 
 export interface SettingsState {
   constellation: ConstellationSettings;
+  perf: PerfSettings;
   presets: Preset[];
   /** View used by the Lyrics tab. */
   lyricsView: "lines" | "constellation";
@@ -61,6 +73,7 @@ export const BUILT_IN_PRESETS: Preset[] = [
 
 export const settingsStore = createStore<SettingsState>({
   constellation: DEFAULT_CONSTELLATION,
+  perf: DEFAULT_PERF,
   presets: [],
   lyricsView: "constellation",
   estimateWordTiming: true,
@@ -70,6 +83,9 @@ export const settingsStore = createStore<SettingsState>({
 });
 
 export const settings = {
+  setPerf(patch: Partial<PerfSettings>) {
+    settingsStore.set((s) => ({ perf: { ...s.perf, ...patch } }));
+  },
   setConstellation(patch: Partial<ConstellationSettings>) {
     settingsStore.set((s) => ({ constellation: { ...s.constellation, ...patch } }));
   },
@@ -103,6 +119,32 @@ export const settings = {
   },
 };
 
+/**
+ * Saved settings written by an older build lack newer fields. Merge over the defaults so a missing field
+ * never becomes `undefined`, and drop values of the wrong type instead of crashing on them.
+ */
+export function validateSettings(raw: unknown): Partial<SettingsState> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const out: Partial<SettingsState> = {};
+  if (r.constellation && typeof r.constellation === "object") out.constellation = { ...DEFAULT_CONSTELLATION, ...(r.constellation as Partial<ConstellationSettings>) };
+  if (r.perf && typeof r.perf === "object") {
+    const p = r.perf as Partial<PerfSettings>;
+    out.perf = {
+      profile: isProfile(p.profile) ? p.profile : DEFAULT_PERF.profile,
+      targetFps: isFpsTarget(p.targetFps) ? p.targetFps : DEFAULT_PERF.targetFps,
+      overlay: typeof p.overlay === "boolean" ? p.overlay : DEFAULT_PERF.overlay,
+    };
+  }
+  if (Array.isArray(r.presets)) out.presets = r.presets as Preset[];
+  if (r.lyricsView === "lines" || r.lyricsView === "constellation") out.lyricsView = r.lyricsView;
+  if (typeof r.estimateWordTiming === "boolean") out.estimateWordTiming = r.estimateWordTiming;
+  if (typeof r.reducedMotion === "boolean") out.reducedMotion = r.reducedMotion;
+  if (r.manualNodes && typeof r.manualNodes === "object") out.manualNodes = r.manualNodes as SettingsState["manualNodes"];
+  if (r.timingOffsets && typeof r.timingOffsets === "object") out.timingOffsets = r.timingOffsets as SettingsState["timingOffsets"];
+  return out;
+}
+
 export function hydrateSettings(): Promise<void> {
-  return persistStore(settingsStore, "sonora.settings.v2");
+  return persistStore(settingsStore, "sonora.settings.v2", validateSettings);
 }

@@ -37,6 +37,8 @@ export class LyricsTimeline {
   /** Index into `words` for the first word of each line (or -1 when the line has none). */
   private lineFirstWord: number[] = [];
   private lineStarts: number[] = [];
+  /** Position of each word in `words`, so per-frame lookups never scan the array. */
+  private readonly indexOfWord = new Map<TimedWord, number>();
   readonly isTimed: boolean;
 
   constructor(readonly lyrics: Lyrics) {
@@ -69,6 +71,7 @@ export class LyricsTimeline {
           });
         }
         start = tw.startMs;
+        this.indexOfWord.set(tw, this.words.length);
         this.words.push(tw);
       });
     });
@@ -119,7 +122,8 @@ export class LyricsTimeline {
     }
     if (endMs <= startMs) {
       // Zero-length word (no known end): current until the next word/line begins.
-      const nextStart = this.words[this.words.indexOf(word) + 1]?.startMs;
+      const at = this.indexOfWord.get(word);
+      const nextStart = at === undefined ? undefined : this.words[at + 1]?.startMs;
       const stillCurrent = nextStart === undefined || positionMs < nextStart;
       return stillCurrent
         ? { phase: "current", progress: 1, ...this.fullSyllables(word) }

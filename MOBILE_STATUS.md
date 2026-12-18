@@ -44,3 +44,6 @@ See `MOBILE_ROADMAP.md` for the per-item list.
 
 ## How to get an APK
 See `mobile/README.md`. Shortest route: push the repo to GitHub and run the "Android APK" workflow (`.github/workflows/android.yml`), which uploads debug and release APKs as an artifact.
+
+## Overhaul status
+See `MOBILE_OVERHAUL_PROGRESS.md` (phase table) and `MOBILE_BASELINE.md` (audit). Phases 0 and 1 are partly done; phases 2 to 13 are mostly not started. Core tests: 205 pass.

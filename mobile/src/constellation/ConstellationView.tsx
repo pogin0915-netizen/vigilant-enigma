@@ -3,7 +3,8 @@ import { GROWTH_BIG, labelOffset, starRadius } from "@sonora/core/constellation/
 import { layoutScene, toNormalized, type LayoutInput } from "@sonora/core/constellation/layout";
 import { hashSeed, mulberry32 } from "@sonora/core/constellation/rng";
 import { DEFAULT_REVEAL, onsetEnergy, pickScene, revealEdge, revealNode, sceneTimes, type RevealNode, type RevealStyle } from "@sonora/core/constellation/reveal";
-import type { Insets, LayoutResult, PlacedNode } from "@sonora/core/constellation/types";
+import type { EdgeKind, Insets, LayoutResult, PlacedNode } from "@sonora/core/constellation/types";
+import { describeTarget, frameIntervalMs, PROFILES, QualityGovernor, type FpsTarget, type PerfProfile } from "@sonora/core/perf/profiles";
 import type { LyricsTimeline, TimedWord } from "@sonora/core/lyrics/timeline";
 import type { Lyrics } from "@sonora/core/lyrics/types";
 import type { Track } from "@sonora/core/providers/types";
@@ -24,8 +25,9 @@ import {
   type SkShader,
 } from "@shopify/react-native-skia";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { View, type GestureResponderEvent, type StyleProp, type ViewStyle } from "react-native";
+import { Text, View, type GestureResponderEvent, type StyleProp, type ViewStyle } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
+import { frameStats, perfStore, publishPerf, stopPerf } from "../platform/perfMeter";
 import { getPlayer } from "../platform/player";
 import { settings, settingsStore, type ConstellationSettings } from "../state/settings";
 import { useStore } from "../util/store";
@@ -42,7 +44,7 @@ import { useStore } from "../util/store";
 const BG = "#000000";
 const DEFAULT_SAFE: Insets = { top: 28, right: 18, bottom: 28, left: 18 };
 const GROWTH_SAFE: Insets = { top: 44, right: 22, bottom: 44, left: 22 };
-const EDGE_BAND = 44;
+const EM_STEPS = 16;
 const CROSSFADE_MS = 420;
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -57,8 +59,16 @@ function mixHex(a: string, b: string, t: number): string {
   return `#${[c(ar, br), c(ag, bg), c(ab, bb)].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
 }
 
+type Rgba = ReturnType<typeof Skia.Color>;
+
 interface Kit {
   fonts: Map<string, SkFont>;
+  bg: Rgba;
+  white: Rgba;
+  accent: Rgba;
+  lit: Rgba;
+  /** Label/star colors from accent (index 0) to lit (index EM_STEPS), parsed once per accent change. */
+  emColors: Rgba[];
   fill: SkPaint;
   stroke: SkPaint;
   glowSoft: SkPaint;
@@ -96,9 +106,36 @@ interface NodeInfo {
   y: number;
   /** Resting font size. */
   fs: number;
+  word: TimedWord | undefined;
+  /** Start of the previous timed word in the phrase (drives the dot-appears-early lead). */
+  prev: number | undefined;
+  syl: string[] | undefined;
+  manual: boolean;
+  /** Label box, for edit outlines. */
+  box: PlacedNode;
 }
 
-export function ConstellationView({ track, lyrics, timeline, editing, style, safe, onActiveLine }: ConstellationViewProps) {
+/** A connection with its geometry already resolved (oriented earlier -> later, shortened by the star radii). */
+interface EdgeInfo {
+  kind: EdgeKind;
+  later: TimedWord | undefined;
+  laterPrev: number | undefined;
+  sx: number;
+  sy: number;
+  fx: number;
+  fy: number;
+}
+
+/** Everything about a phrase that does not change from frame to frame. */
+interface Plan {
+  nodes: NodeInfo[];
+  edges: EdgeInfo[];
+  placed: PlacedNode[];
+}
+
+const EDIT_EDGE = { progress: 1, opacity: 0.4, glow: 0 };
+
+function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, onActiveLine }: ConstellationViewProps) {
   const st = useStore(settingsStore);
   const cs = st.constellation;
   const manual = st.manualNodes[track.id];
@@ -131,10 +168,17 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
     return m;
   }, [lyrics]);
 
-  // Everything the frame loop reads that changes without restarting the loop.
-  const live = useRef({ cs, manual, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine });
-  live.current = { cs, manual, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine };
-  const layouts = useRef<{ key: string; cache: Map<number, LayoutResult> }>({ key: "", cache: new Map() });
+  const perf = st.perf;
+  const spec = PROFILES[perf.profile];
+  const layoutKey = useMemo(
+    () => `${cs.layout}|${cs.fontScale}|${density}|${size.w}x${size.h}|${JSON.stringify(manual ?? {})}|${safeEff.top}|${safeEff.bottom}|${safeEff.left}|${safeEff.right}`,
+    [cs.layout, cs.fontScale, density, size.w, size.h, manual, safeEff.top, safeEff.bottom, safeEff.left, safeEff.right],
+  );
+
+  // Everything the frame loop reads that changes without restarting the loop. `version` counts renders,
+  // so the loop can tell "something may have changed" from "nothing changed, nothing is playing".
+  const live = useRef({ cs, manual, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine, spec, target: perf.targetFps, profile: perf.profile, layoutKey, version: 0 });
+  live.current = { cs, manual, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine, spec, target: perf.targetFps, profile: perf.profile, layoutKey, version: live.current.version + 1 };
   const placedRef = useRef<{ nodes: PlacedNode[]; sceneIndex: number }>({ nodes: [], sceneIndex: 0 });
   /** Drag pointer = the label center, for every layout. */
   const drag = useRef<{ id: string; x: number; y: number } | undefined>(undefined);
@@ -143,16 +187,27 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
     const { w, h } = size;
     if (w < 40 || h < 40) return;
     const player = getPlayer();
-    const kit = makeKit(w, h);
+    const kit = makeKit(w, h, live.current.spec.edgeBand);
     const recorder = Skia.PictureRecorder();
     const rect = Skia.XYWHRect(0, 0, w, h);
     const stars = makeStars(hashSeed(track.id), w, h);
+    const governor = new QualityGovernor(live.current.spec);
+    frameStats.reset();
+
     let raf = 0;
-    let lastT = 0;
+    let lastVsyncT = 0;
+    let lastDrawT = -1;
+    let lastStatT = -1;
+    let startT = -1;
+    let lastPublishT = 0;
+    let drawEma = 2;
     let lastScene = -1;
     let fading: { index: number; at: number } | undefined;
     let lastLine = -2;
+    let seenVersion = -1;
+    let lastPos = -1;
     let colorKey = "";
+    let bandKey = 0;
     let accentHex = "#e6d3a3";
     let litHex = "#fff6dc";
 
@@ -166,13 +221,20 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
       return f;
     };
 
+    // Layouts and draw plans are computed once per phrase and reused every frame. They are rebuilt only
+    // when the layout inputs change (key) and, while a word is being dragged, on every frame.
+    const cache: { key: string; layouts: Map<number, LayoutResult>; plans: Map<number, Plan> } = { key: "", layouts: new Map(), plans: new Map() };
+
     const layoutFor = (sceneIndex: number): LayoutResult | undefined => {
       const L = live.current;
       const scene = scenes[sceneIndex];
       if (!scene) return undefined;
-      const key = `${L.cs.layout}|${L.cs.fontScale}|${density}|${w}x${h}|${JSON.stringify(L.manual ?? {})}|${L.safe.top}|${L.safe.bottom}`;
-      if (layouts.current.key !== key) layouts.current = { key, cache: new Map() };
-      let r = layouts.current.cache.get(sceneIndex);
+      if (cache.key !== L.layoutKey) {
+        cache.key = L.layoutKey;
+        cache.layouts.clear();
+        cache.plans.clear();
+      }
+      let r = cache.layouts.get(sceneIndex);
       if (!r) {
         const input: LayoutInput = {
           nodes: scene.nodes,
@@ -192,59 +254,46 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
           input.locked = new Set(Object.keys(L.manual));
         }
         r = layoutScene(input);
-        layouts.current.cache.set(sceneIndex, r);
+        cache.layouts.set(sceneIndex, r);
       }
       return r;
     };
 
-    const styleFor = (L: typeof live.current): RevealStyle => {
-      const isGrowth = L.cs.layout === "growth";
-      if (L.reduced) return { ...DEFAULT_REVEAL, bigScale: isGrowth ? 1.8 : 1.3, popMs: 1, settleMs: 1 };
-      return { ...DEFAULT_REVEAL, bigScale: isGrowth ? GROWTH_BIG : 1.7, settleMs: L.cs.pastFadeMs };
-    };
-
-    /** Draw one phrase (edges first, then stars and labels). */
-    const drawScene = (canvas: SkCanvas, index: number, alpha: number, posMs: number, activeLine: number, L: typeof live.current, rs: RevealStyle): void => {
+    const buildPlan = (index: number, dragged: { id: string; x: number; y: number } | undefined): Plan | undefined => {
       const scene = scenes[index];
       const layout = layoutFor(index);
-      if (!scene || !layout || alpha < 0.01) return;
+      if (!scene || !layout) return undefined;
+      const L = live.current;
       const isGrowth = L.cs.layout === "growth";
-      const staticMode = L.editing;
-      const glowAmt = L.cs.glow;
-
-      // Star anchors. Growth positions are label centers = star + labelOffset(restFs).
-      const info = new Map<string, NodeInfo>();
-      const placedNodes: PlacedNode[] = [];
       const texts = new Map(scene.nodes.map((n) => [n.id, n.text] as const));
+      const byId = new Map<string, NodeInfo>();
+      const nodes: NodeInfo[] = [];
+      const placed: PlacedNode[] = [];
       for (const n of layout.nodes) {
         if (n.hidden) continue;
-        const d = drag.current;
-        const p = d && d.id === n.id ? { ...n, x: d.x, y: d.y } : n;
-        placedNodes.push(p);
+        const p = dragged && dragged.id === n.id ? { ...n, x: dragged.x, y: dragged.y } : n;
+        placed.push(p);
         const fs = isGrowth ? p.fontSize : Math.max(10, p.fontSize / 1.7);
-        info.set(p.id, { id: p.id, text: texts.get(p.id) ?? "", x: p.x, y: p.y - labelOffset(fs), fs });
+        const word = wordMap.get(p.id);
+        const info: NodeInfo = { id: p.id, text: texts.get(p.id) ?? "", x: p.x, y: p.y - labelOffset(fs), fs, word, prev: prevStart.get(p.id), syl: syllableText.get(p.id), manual: !!L.manual?.[p.id], box: p };
+        byId.set(p.id, info);
+        nodes.push(info);
       }
-      if (staticMode) placedRef.current = { nodes: placedNodes, sceneIndex: index };
-
-      // --- connections ----------------------------------------------------------------------
+      // keep the scene's own order (drives paint order); anything the layout dropped is simply absent
+      nodes.sort((a, b) => (scene.nodes.findIndex((n) => n.id === a.id) - scene.nodes.findIndex((n) => n.id === b.id)));
+      const edges: EdgeInfo[] = [];
       for (const e of layout.edges) {
-        const a = info.get(e.from);
-        const b = info.get(e.to);
+        const a = byId.get(e.from);
+        const b = byId.get(e.to);
         if (!a || !b) continue;
-        const wa = wordMap.get(e.from);
-        const wb = wordMap.get(e.to);
         let first = a;
         let second = b;
-        let later = wb;
-        if (wa && wb && wa.startMs > wb.startMs) {
+        let later = b.word;
+        if (a.word && b.word && a.word.startMs > b.word.startMs) {
           first = b;
           second = a;
-          later = wa;
+          later = a.word;
         }
-        if (!staticMode && !later) continue;
-        const re = staticMode || !later ? { progress: 1, opacity: 0.4, glow: 0 } : revealEdge(later, prevStart.get(later.id), e.kind, posMs, rs);
-        const op = re.opacity * alpha;
-        if (op < 0.02 || re.progress < 0.01) continue;
         const dx = second.x - first.x;
         const dy = second.y - first.y;
         const len = Math.hypot(dx, dy);
@@ -253,54 +302,96 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
         if (len < g0 + g1 + 4) continue;
         const ux = dx / len;
         const uy = dy / len;
-        const sx = first.x + ux * g0;
-        const sy = first.y + uy * g0;
-        const fx = second.x - ux * g1;
-        const fy = second.y - uy * g1;
-        const ex = sx + (fx - sx) * re.progress;
-        const ey = sy + (fy - sy) * re.progress;
-        if (re.glow > 0.05) {
-          kit.glowSoft.setColor(Skia.Color(accentHex));
+        edges.push({ kind: e.kind, later, laterPrev: later ? prevStart.get(later.id) : undefined, sx: first.x + ux * g0, sy: first.y + uy * g0, fx: second.x - ux * g1, fy: second.y - uy * g1 });
+      }
+      return { nodes, edges, placed };
+    };
+
+    const planFor = (index: number): Plan | undefined => {
+      const L = live.current;
+      layoutFor(index); // also invalidates the cache when the key changed
+      const d = drag.current;
+      if (d && L.editing) return buildPlan(index, d); // live preview while dragging; not cached
+      let p = cache.plans.get(index);
+      if (!p) {
+        p = buildPlan(index, undefined);
+        if (p) cache.plans.set(index, p);
+      }
+      return p;
+    };
+
+    const styleFor = (L: typeof live.current): RevealStyle => {
+      const isGrowth = L.cs.layout === "growth";
+      if (L.reduced) return { ...DEFAULT_REVEAL, bigScale: isGrowth ? 1.8 : 1.3, popMs: 1, settleMs: 1 };
+      return { ...DEFAULT_REVEAL, bigScale: isGrowth ? GROWTH_BIG : 1.7, settleMs: L.cs.pastFadeMs };
+    };
+
+    /** Draw one phrase (edges first, then stars and labels). `q` is the quality step: 2 full, 1 flat glows, 0 no glows. */
+    const drawScene = (canvas: SkCanvas, index: number, alpha: number, posMs: number, activeLine: number, L: typeof live.current, rs: RevealStyle, q: number): void => {
+      if (alpha < 0.01) return;
+      const plan = planFor(index);
+      if (!plan) return;
+      const staticMode = L.editing;
+      const glowAmt = L.cs.glow;
+      if (staticMode) placedRef.current = { nodes: plan.placed, sceneIndex: index };
+
+      // --- connections ----------------------------------------------------------------------
+      for (const e of plan.edges) {
+        const re = staticMode || !e.later ? EDIT_EDGE : revealEdge(e.later, e.laterPrev, e.kind, posMs, rs);
+        if (!staticMode && !e.later) continue;
+        const op = re.opacity * alpha;
+        if (op < 0.02 || re.progress < 0.01) continue;
+        const ex = e.sx + (e.fx - e.sx) * re.progress;
+        const ey = e.sy + (e.fy - e.sy) * re.progress;
+        if (q >= 2 && re.glow > 0.05) {
+          kit.glowSoft.setColor(kit.accent);
           kit.glowSoft.setAlphaf(Math.min(1, re.glow * 0.4 * glowAmt) * alpha);
-          canvas.drawLine(sx, sy, ex, ey, kit.glowSoft);
+          canvas.drawLine(e.sx, e.sy, ex, ey, kit.glowSoft);
         }
-        kit.stroke.setColor(Skia.Color(re.progress < 1 ? litHex : accentHex));
+        kit.stroke.setColor(re.progress < 1 ? kit.lit : kit.accent);
         kit.stroke.setAlphaf(Math.min(1, op));
         kit.stroke.setStrokeWidth(e.kind === "sequential" ? 1.1 : 0.8);
-        canvas.drawLine(sx, sy, ex, ey, kit.stroke);
+        canvas.drawLine(e.sx, e.sy, ex, ey, kit.stroke);
         if (re.progress < 1 && !staticMode) {
-          kit.fill.setColor(Skia.Color(litHex));
+          kit.fill.setColor(kit.lit);
           kit.fill.setAlphaf(Math.min(1, op));
           canvas.drawCircle(ex, ey, 1.8, kit.fill);
         }
       }
 
       // --- stars and labels -----------------------------------------------------------------
-      for (const n of scene.nodes) {
-        const ni = info.get(n.id);
-        if (!ni) continue;
-        const word = wordMap.get(n.id);
+      for (const ni of plan.nodes) {
+        const word = ni.word;
         if (!word && !staticMode) continue;
-        const rv: RevealNode = staticMode || !word ? EDIT_NODE : revealNode(word, prevStart.get(n.id), posMs, rs);
+        const rv: RevealNode = staticMode || !word ? EDIT_NODE : revealNode(word, ni.prev, posMs, rs);
         if (!rv.visible) continue;
         const op = Math.min(1, rv.opacity) * alpha;
         const R = starRadius(ni.fs) * 1.3 * rv.starScale;
-        const color = mixHex(accentHex, litHex, rv.emphasis);
+        const color = kit.emColors[Math.max(0, Math.min(EM_STEPS, Math.round(rv.emphasis * EM_STEPS)))] as Float32Array;
 
-        if (rv.emphasis > 0.05 && !rv.arriving) {
-          kit.glowWide.setColor(Skia.Color(accentHex));
-          kit.glowWide.setAlphaf(Math.min(0.75, rv.emphasis * 0.45 * glowAmt) * alpha);
-          canvas.drawCircle(ni.x, ni.y, R * 2.6, kit.glowWide);
+        if (rv.emphasis > 0.05 && !rv.arriving && q >= 1) {
+          if (q >= 2) {
+            kit.glowWide.setColor(kit.accent);
+            kit.glowWide.setAlphaf(Math.min(0.75, rv.emphasis * 0.45 * glowAmt) * alpha);
+            canvas.drawCircle(ni.x, ni.y, R * 2.6, kit.glowWide);
+          } else {
+            // no blur at this step: two flat translucent discs read as a soft halo
+            kit.fill.setColor(kit.accent);
+            kit.fill.setAlphaf(Math.min(0.2, rv.emphasis * 0.12 * glowAmt) * alpha);
+            canvas.drawCircle(ni.x, ni.y, R * 2.4, kit.fill);
+            kit.fill.setAlphaf(Math.min(0.3, rv.emphasis * 0.2 * glowAmt) * alpha);
+            canvas.drawCircle(ni.x, ni.y, R * 1.5, kit.fill);
+          }
         }
         canvas.save();
         canvas.translate(ni.x, ni.y);
         canvas.scale(R, R);
-        kit.fill.setColor(Skia.Color(color));
+        kit.fill.setColor(color);
         kit.fill.setAlphaf(op);
         canvas.drawPath(kit.star, kit.fill);
         canvas.restore();
         if (rv.ring > 0.02) {
-          kit.stroke.setColor(Skia.Color(accentHex));
+          kit.stroke.setColor(kit.accent);
           kit.stroke.setAlphaf(rv.ring * 0.8 * alpha);
           kit.stroke.setStrokeWidth(1);
           canvas.drawCircle(ni.x, ni.y, R * 1.9, kit.stroke);
@@ -312,51 +403,69 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
           const width = font.getTextWidth(ni.text);
           const x0 = ni.x - width / 2;
           const base = ni.y + labelOffset(fs) + fs * 0.34;
-          const state = word && rv.emphasis > 0.05 ? timeline.stateOf(word, posMs, activeLine) : undefined;
-          const sylTexts = syllableText.get(n.id);
+          const state = word && ni.syl && rv.emphasis > 0.05 ? timeline.stateOf(word, posMs, activeLine) : undefined;
           const sylProgress = state?.syllableProgress;
-          if (sylTexts && sylProgress && sylTexts.length === sylProgress.length) {
+          if (ni.syl && sylProgress && ni.syl.length === sylProgress.length) {
             // real syllable timing: the word fills in syllable by syllable
-            kit.fill.setColor(Skia.Color(accentHex));
+            kit.fill.setColor(kit.accent);
             kit.fill.setAlphaf(op * rv.labelOpacity * 0.7);
             canvas.drawText(ni.text, x0, base, kit.fill, font);
             let prefix = "";
-            sylTexts.forEach((syl, i) => {
+            ni.syl.forEach((syl, i) => {
               const p = sylProgress[i] ?? 0;
               const left = x0 + font.getTextWidth(prefix);
               const segment = font.getTextWidth(prefix + syl) - (left - x0);
               prefix += syl;
-              if (p > 0) drawLit(canvas, kit.fill, litHex, ni.text, x0, base, font, left, segment * p, fs, alpha);
+              if (p > 0) drawLit(canvas, kit.fill, kit.lit, ni.text, x0, base, font, left, segment * p, fs, alpha);
             });
           } else {
-            kit.fill.setColor(Skia.Color(color));
+            kit.fill.setColor(color);
             kit.fill.setAlphaf(op * rv.labelOpacity);
             canvas.drawText(ni.text, x0, base, kit.fill, font);
           }
         }
 
-        if (L.editing || L.manual?.[n.id]) {
-          const p = placedNodes.find((x) => x.id === n.id);
-          if (p) {
-            kit.stroke.setColor(Skia.Color(L.manual?.[n.id] ? accentHex : "#ffffff"));
-            kit.stroke.setAlphaf(L.manual?.[n.id] ? 0.55 : 0.18);
-            kit.stroke.setStrokeWidth(1);
-            canvas.drawRRect(Skia.RRectXY(Skia.XYWHRect(p.x - p.w / 2, p.y - p.h / 2, p.w, p.h), 6, 6), kit.stroke);
-          }
+        if (L.editing || ni.manual) {
+          const p = ni.box;
+          kit.stroke.setColor(ni.manual ? kit.accent : kit.white);
+          kit.stroke.setAlphaf(ni.manual ? 0.55 : 0.18);
+          kit.stroke.setStrokeWidth(1);
+          canvas.drawRRect(Skia.RRectXY(Skia.XYWHRect(p.x - p.w / 2, p.y - p.h / 2, p.w, p.h), 6, 6), kit.stroke);
         }
       }
     };
 
+    // Lay out the first phrases before the first frame, so playback never starts with a long frame.
+    layoutFor(0);
+    planFor(0);
+
     const frame = (t: number) => {
       raf = requestAnimationFrame(frame);
+      if (lastVsyncT > 0) frameStats.pushVsync(t - lastVsyncT);
+      lastVsyncT = t;
+      if (startT < 0) startT = t;
+
       const L = live.current;
       const reduced = L.reduced;
-      const minDt = reduced ? 66 : 33; // ~15 fps when reduced motion, ~30 fps otherwise
-      if (t - lastT < minDt) return;
-      lastT = t;
+      const posMs = player.clock.getPositionMs();
+      const running = player.clock.isRunning;
+      const changed = L.version !== seenVersion || drag.current !== undefined || L.editing;
+      // Nothing to animate: paused, same position, same settings, no phrase dissolving.
+      const settled = !running && posMs === lastPos && !changed && !fading;
+
+      let minDt = frameIntervalMs(L.target, L.profile);
+      if (settled) {
+        // Only the faint edge-glow breathing is left; skip it entirely under reduced motion.
+        if (reduced || !L.cs.edgeGlow) return;
+        minDt = Math.max(minDt, 1000 / L.spec.idleFps - 1.5);
+      }
+      if (lastDrawT >= 0 && t - lastDrawT < minDt) return;
+
+      const d0 = performance.now();
+      seenVersion = L.version;
+      lastPos = posMs;
 
       const speed = reduced ? 0 : L.cs.animationSpeed;
-      const posMs = player.clock.getPositionMs();
       const rs = styleFor(L);
       const pick = pickScene(times, posMs, rs);
       let index = pick.index;
@@ -373,16 +482,20 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
         lastScene = index;
       }
 
-      const ck = L.cs.color;
-      if (ck !== colorKey) {
-        colorKey = ck;
-        accentHex = ck;
-        litHex = mixHex(ck, "#ffffff", 0.55);
-        kit.edgeShaders = makeEdgeShaders(w, h, ck);
+      governor.setProfile(L.spec);
+      const q = governor.level;
+
+      if (L.cs.color !== colorKey || L.spec.edgeBand !== bandKey) {
+        colorKey = L.cs.color;
+        bandKey = L.spec.edgeBand;
+        accentHex = colorKey;
+        litHex = mixHex(colorKey, "#ffffff", 0.55);
+        setKitColors(kit, accentHex, litHex);
+        kit.edgeShaders = makeEdgeShaders(w, h, colorKey, bandKey);
       }
 
       const canvas = recorder.beginRecording(rect);
-      canvas.drawColor(Skia.Color(BG));
+      canvas.drawColor(kit.bg);
 
       const activeLine = timeline.activeLineIndex(posMs);
       if (activeLine !== lastLine) {
@@ -391,10 +504,10 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
       }
 
       // --- optional starfield (off by default) --------------------------------------------------
-      if (L.cs.starfield) {
+      if (L.cs.starfield && q >= 1) {
+        kit.fill.setColor(kit.white);
         for (const s of stars) {
           const tw = speed > 0 ? 0.65 + 0.35 * Math.sin(t * 0.001 * speed * s.rate + s.phase) : 0.8;
-          kit.fill.setColor(Skia.Color("#ffffff"));
           kit.fill.setAlphaf(s.alpha * tw);
           canvas.drawCircle(s.x, s.y, s.r, kit.fill);
         }
@@ -402,38 +515,68 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
 
       // --- screen-edge glow: pulses with word onsets (lyric-driven, not audio-driven) ------------
       if (L.cs.edgeGlow) {
+        const band = bandKey;
         const pulse = reduced ? 0 : onsetEnergy(starts, posMs);
         const base = index >= 0 ? 0.3 + 0.55 * pulse : 0.12;
         const breathe = speed > 0 ? 0.06 * Math.sin(t * 0.002 * speed) : 0;
-        const intensity = Math.max(0, Math.min(1, (base * (0.4 + 0.6 * (index >= 0 ? alpha : 1)) * Math.min(1.5, L.cs.glow) + breathe)));
-        const rects: [number, number, number, number][] = [
-          [0, 0, EDGE_BAND, h],
-          [w - EDGE_BAND, 0, EDGE_BAND, h],
-          [0, 0, w, EDGE_BAND],
-          [0, h - EDGE_BAND, w, EDGE_BAND],
-        ];
-        rects.forEach((r, i) => {
+        const intensity = Math.max(0, Math.min(1, base * (0.4 + 0.6 * (index >= 0 ? alpha : 1)) * Math.min(1.5, L.cs.glow) + breathe));
+        const rects = [
+          [0, 0, band, h],
+          [w - band, 0, band, h],
+          [0, 0, w, band],
+          [0, h - band, w, band],
+        ] as const;
+        for (let i = 0; i < 4; i++) {
           const sh = kit.edgeShaders[i];
-          if (!sh) return;
+          const r = rects[i];
+          if (!sh || !r) continue;
           kit.fill.setShader(sh);
           kit.fill.setAlphaf(intensity);
           canvas.drawRect(Skia.XYWHRect(r[0], r[1], r[2], r[3]), kit.fill);
-          kit.fill.setShader(null);
-        });
+        }
+        kit.fill.setShader(null);
       }
 
       if (fading) {
         const k = 1 - (t - fading.at) / CROSSFADE_MS;
-        if (k > 0.01) drawScene(canvas, fading.index, k, posMs, activeLine, L, rs);
+        if (k > 0.01) drawScene(canvas, fading.index, k, posMs, activeLine, L, rs, q);
         else fading = undefined;
       }
-      if (index >= 0) drawScene(canvas, index, alpha, posMs, activeLine, L, rs);
+      if (index >= 0) drawScene(canvas, index, alpha, posMs, activeLine, L, rs, q);
 
       picture.value = recorder.finishRecordingAsPicture();
+
+      const drawMs = performance.now() - d0;
+
+      // Spend leftover time laying out the NEXT phrase now, one phrase per frame, never in the frame that needs it.
+      if (!L.editing && index + 1 < scenes.length && drawMs < 4) planFor(index + 1);
+
+      // --- measurement ----------------------------------------------------------------------------
+      if (!settled) {
+        if (lastStatT >= 0) frameStats.pushFrame(t - lastStatT, drawMs);
+        lastStatT = t;
+        drawEma = drawEma * 0.9 + drawMs * 0.1;
+        const budget = Math.max(minDt + 1.5, frameStats.vsyncMs() || 16.7);
+        governor.update(drawEma, budget, t);
+      } else {
+        lastStatT = -1; // the first frame after an idle stretch must not count as a long frame
+      }
+      lastDrawT = t;
+      if (t - lastPublishT > 500) {
+        lastPublishT = t;
+        const expected = minDt > 0 ? minDt + 1.5 : 0;
+        publishPerf(frameStats.snapshot(expected), governor.level, (t - startT) / 1000);
+      }
     };
 
     raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      stopPerf();
+      cache.layouts.clear();
+      cache.plans.clear();
+      kit.fonts.clear();
+    };
   }, [size.w, size.h, scenes, times, starts, prevStart, timeline, wordMap, syllableText, lyrics, track.id, density, picture]);
 
   // ---- dragging words (edit mode) --------------------------------------------------------------
@@ -486,19 +629,39 @@ export function ConstellationView({ track, lyrics, timeline, editing, style, saf
       <Canvas style={{ flex: 1 }} pointerEvents="none">
         <Picture picture={picture} />
       </Canvas>
+      {perf.overlay ? <PerfOverlay target={perf.targetFps} profile={perf.profile} /> : null}
     </View>
   );
 }
+
+/** Re-render only when the caption changes or a setting does; the view itself is otherwise redrawn by the frame loop. */
+export const ConstellationView = React.memo(ConstellationViewImpl);
+
+/** Live readout. Subscribes to the throttled meter (about 2 updates per second), never to frames. */
+function PerfOverlay({ target, profile }: { target: FpsTarget; profile: PerfProfile }) {
+  const r = useStore(perfStore);
+  const s = r.snapshot;
+  const d = describeTarget(target, profile, s.displayHz);
+  return (
+    <View pointerEvents="none" style={{ position: "absolute", left: 8, top: 8, padding: 6, borderRadius: 6, backgroundColor: "rgba(0,0,0,0.6)" }}>
+      <Text style={OVERLAY_TEXT}>{s.frames > 0 ? `${s.avgFps.toFixed(0)} fps drawn · 1% low ${s.lowFps.toFixed(0)}` : "measuring…"}</Text>
+      <Text style={OVERLAY_TEXT}>{`display ≈ ${s.displayHz ?? "?"} Hz · target ${d.requested}`}</Text>
+      <Text style={OVERLAY_TEXT}>{`draw ${s.drawAvgMs.toFixed(1)} ms (p95 ${s.drawP95Ms.toFixed(1)}) · dropped ${s.droppedPct.toFixed(1)}%`}</Text>
+      <Text style={OVERLAY_TEXT}>{`quality step ${r.level}/2 · ${profile}`}</Text>
+    </View>
+  );
+}
+const OVERLAY_TEXT = { color: "#d8e0ff", fontSize: 10, fontVariant: ["tabular-nums" as const] };
 
 function clamp01(p: { x: number; y: number }): { x: number; y: number } {
   return { x: Math.min(1, Math.max(0, p.x)), y: Math.min(1, Math.max(0, p.y)) };
 }
 
 /** Draw `text` in the lit color, visible only inside [clipLeft, clipLeft + clipWidth] so the fill sweeps across the word. */
-function drawLit(canvas: SkCanvas, paint: SkPaint, litHex: string, text: string, textX: number, baseline: number, font: SkFont, clipLeft: number, clipWidth: number, fs: number, alpha: number): void {
+function drawLit(canvas: SkCanvas, paint: SkPaint, lit: Rgba, text: string, textX: number, baseline: number, font: SkFont, clipLeft: number, clipWidth: number, fs: number, alpha: number): void {
   canvas.save();
   canvas.clipRect(Skia.XYWHRect(clipLeft, baseline - fs * 1.1, clipWidth, fs * 1.6), ClipOp.Intersect, true);
-  paint.setColor(Skia.Color(litHex));
+  paint.setColor(lit);
   paint.setAlphaf(Math.min(1, 0.98 * alpha));
   canvas.drawText(text, textX, baseline, paint, font);
   canvas.restore();
@@ -513,7 +676,7 @@ function makeStarPath(): SkPath {
   return p;
 }
 
-function makeKit(w: number, h: number): Kit {
+function makeKit(w: number, h: number, band: number): Kit {
   const fill = Skia.Paint();
   fill.setAntiAlias(true);
   const stroke = Skia.Paint();
@@ -528,13 +691,34 @@ function makeKit(w: number, h: number): Kit {
   const glowWide = Skia.Paint();
   glowWide.setAntiAlias(true);
   glowWide.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, 10, true));
-  return { fonts: new Map(), fill, stroke, glowSoft, glowWide, edgeShaders: makeEdgeShaders(w, h, "#e6d3a3"), star: makeStarPath() };
+  const kit: Kit = {
+    fonts: new Map(),
+    bg: Skia.Color(BG),
+    white: Skia.Color("#ffffff"),
+    accent: Skia.Color("#e6d3a3"),
+    lit: Skia.Color("#fff6dc"),
+    emColors: [],
+    fill,
+    stroke,
+    glowSoft,
+    glowWide,
+    edgeShaders: makeEdgeShaders(w, h, "#e6d3a3", band),
+    star: makeStarPath(),
+  };
+  setKitColors(kit, "#e6d3a3", "#fff6dc");
+  return kit;
 }
 
-function makeEdgeShaders(w: number, h: number, hex: string): SkShader[] {
+/** Parse colors once when the accent changes, so frames never parse color strings. */
+function setKitColors(kit: Kit, accentHex: string, litHex: string): void {
+  kit.accent = Skia.Color(accentHex);
+  kit.lit = Skia.Color(litHex);
+  kit.emColors = Array.from({ length: EM_STEPS + 1 }, (_, i) => Skia.Color(mixHex(accentHex, litHex, i / EM_STEPS)));
+}
+
+function makeEdgeShaders(w: number, h: number, hex: string, band: number): SkShader[] {
   const colors = [Skia.Color(hex), Skia.Color(mixHex(hex, BG, 0.72)), Skia.Color(BG)];
   const stops = [0, 0.25, 1];
-  const band = EDGE_BAND;
   const g = (x0: number, y0: number, x1: number, y1: number) => Skia.Shader.MakeLinearGradient({ x: x0, y: y0 }, { x: x1, y: y1 }, colors, stops, TileMode.Clamp);
   return [g(0, 0, band, 0), g(w, 0, w - band, 0), g(0, 0, 0, band), g(0, h, 0, h - band)];
 }

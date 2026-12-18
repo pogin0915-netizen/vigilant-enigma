@@ -30,3 +30,8 @@ Desktop: Electron 33, React 18, Vite, TS strict, vitest, electron-builder. Mobil
 - `constellation/growth.ts`: the 9th layout and the default. A phrase (about 9 to 14 words, from `buildScenes`) starts with its first word at the screen centre and each next word is placed by best-candidate sampling inside a growing ellipse, so the map grows outward. Positions are star positions; the label hangs below (`labelOffset`).
 - `constellation/reveal.ts`: pure functions of (word timing, playback position): `revealNode` (dot, pop, settle), `revealEdge` (line draws toward a word before it is sung), `pickScene` (which phrase is on screen), `onsetEnergy` (drives the edge-glow pulse). Words are never drawn before their dot lead. No timestamps are invented here; estimated timing comes from `lyrics/estimate.ts` and is labelled in the UI.
 - The edge glow is driven by lyric onsets, not audio.
+
+## Performance layer
+- `core/perf/frameStats.ts` (measurement) and `core/perf/profiles.ts` (profiles, targets, quality governor) are pure and unit-tested.
+- The renderer feeds `mobile/src/platform/perfMeter.ts` (ring buffers; published about twice a second to a store). Settings and the optional overlay subscribe to that store, never to frames.
+- Renderer: per-phrase layouts and draw plans are cached and built one phrase ahead; frames are paced by the FPS target and throttled when idle; quality steps (2 full, 1 flat glows, 0 none) follow the governor and the profile.

@@ -10,12 +10,36 @@ import { useStore } from "../util/store";
 import { Artwork, Button, Glass, IconButton, Slider } from "../ui/kit";
 
 /** Controls shared by the fullscreen player and (compactly) by the mini-player. */
+function MiniProgress({ durationMs }: { durationMs: number }) {
+  const pos = usePosition(500);
+  const progress = durationMs > 0 ? Math.min(1, pos / durationMs) : 0;
+  return (
+    <View style={styles.miniProgress}>
+      <View style={{ width: `${progress * 100}%`, height: 2, backgroundColor: colors.accent }} />
+    </View>
+  );
+}
+
+/** Seek bar + times. Owns the position subscription so the rest of the player does not re-render on every tick. */
+function SeekBar({ durationMs }: { durationMs: number }) {
+  const pos = usePosition(250);
+  const [scrub, setScrub] = useState<number | undefined>();
+  const shown = scrub ?? pos;
+  return (
+    <View style={{ marginTop: space.md }}>
+      <Slider label="Seek" value={durationMs > 0 ? shown / durationMs : 0} onChange={(v) => setScrub(v * durationMs)} onCommit={(v) => (getPlayer().seek(v * durationMs), setScrub(undefined))} />
+      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+        <Text style={type.tiny}>{formatTime(shown)}</Text>
+        <Text style={type.tiny}>{formatTime(durationMs)}</Text>
+      </View>
+    </View>
+  );
+}
+
 export function MiniPlayer() {
   const p = usePlayerState();
-  const pos = usePosition(500);
   if (!p.track) return null;
   const busy = p.status === "loading" || p.status === "buffering";
-  const progress = p.track.durationMs > 0 ? Math.min(1, pos / p.track.durationMs) : 0;
   return (
     <Glass style={styles.mini}>
       <Pressable onPress={nav.openPlayer} accessibilityRole="button" accessibilityLabel={`Open player. ${p.track.title} by ${p.track.artists.join(", ")}`} style={styles.miniMain}>
@@ -32,9 +56,7 @@ export function MiniPlayer() {
       <IconButton name="play-skip-back" size={22} label="Previous" onPress={() => getPlayer().previous()} />
       <IconButton name={p.status === "playing" || busy ? "pause" : "play"} size={28} label={p.status === "playing" || busy ? "Pause" : "Play"} onPress={() => getPlayer().toggle()} />
       <IconButton name="play-skip-forward" size={22} label="Next" onPress={() => getPlayer().next()} />
-      <View style={styles.miniProgress}>
-        <View style={{ width: `${progress * 100}%`, height: 2, backgroundColor: colors.accent }} />
-      </View>
+      <MiniProgress durationMs={p.track.durationMs} />
     </Glass>
   );
 }
@@ -66,11 +88,9 @@ export function PlayerSheet() {
 
 function PlayerBody() {
   const p = usePlayerState();
-  const pos = usePosition(250);
   const lib = useStore(libraryStore);
   const t = p.track;
   const player = getPlayer();
-  const [scrub, setScrub] = useState<number | undefined>();
   if (!t) {
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: space.lg }}>
@@ -81,7 +101,6 @@ function PlayerBody() {
   }
   const fav = lib.favorites.includes(t.id);
   const playing = p.status === "playing" || p.status === "buffering" || p.status === "loading";
-  const shown = scrub ?? pos;
   return (
     <View style={{ flex: 1, paddingHorizontal: space.xl }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
@@ -108,13 +127,7 @@ function PlayerBody() {
 
       {p.status === "error" ? <Text style={[type.small, { color: colors.danger, marginTop: space.sm }]}>{p.error}</Text> : null}
 
-      <View style={{ marginTop: space.md }}>
-        <Slider label="Seek" value={t.durationMs > 0 ? shown / t.durationMs : 0} onChange={(v) => setScrub(v * t.durationMs)} onCommit={(v) => (player.seek(v * t.durationMs), setScrub(undefined))} />
-        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-          <Text style={type.tiny}>{formatTime(shown)}</Text>
-          <Text style={type.tiny}>{formatTime(t.durationMs)}</Text>
-        </View>
-      </View>
+      <SeekBar durationMs={t.durationMs} />
 
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: space.md }}>
         <IconButton name="shuffle" label={p.queue.shuffle ? "Shuffle on" : "Shuffle off"} active={p.queue.shuffle} onPress={() => player.setShuffle(!p.queue.shuffle)} />

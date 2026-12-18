@@ -30,3 +30,6 @@ Record results and only then move statuses to VERIFIED.
 4. Spotify: library/metadata only if allowed under current developer terms; never drive visuals from its audio. Store tokens in `expo-secure-store`.
 5. Install `expo-navigation-bar` for true fullscreen; add drag reorder; per-track presets.
 6. Real signing keystore and Play Store listing.
+
+## After installing the overhaul build
+Open Settings → Performance, pick a profile and target, play a song with the constellation view for 20 seconds, then read "Measured on this phone". Turn on the live readout to watch it on the constellation. Send those numbers (drawn fps, 1% low, display Hz, draw ms, dropped %).

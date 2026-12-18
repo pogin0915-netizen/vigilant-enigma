@@ -1,7 +1,9 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurView } from "expo-blur";
-import React, { useRef } from "react";
+import { PROFILES } from "@sonora/core/perf/profiles";
+import React, { useRef, useSyncExternalStore } from "react";
 import { PanResponder, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from "react-native";
+import { settingsStore } from "../state/settings";
 import { colors, hueFor, radius, space, type } from "../theme";
 
 export type IconName = React.ComponentProps<typeof Ionicons>["name"];
@@ -26,11 +28,18 @@ export function IconButton({ name, onPress, size = 24, color, label, active, dis
   );
 }
 
+const uiBlurOn = () => PROFILES[settingsStore.get().perf.profile].uiBlur;
+
+/**
+ * Translucent panel. A real-time blur behind a live canvas is re-computed every frame on many phones, so it is
+ * only used in the Quality profile; otherwise the panel is a nearly opaque tint that costs nothing.
+ */
 export function Glass({ style, children, intensity = 40 }: { style?: StyleProp<ViewStyle>; children?: React.ReactNode; intensity?: number }) {
+  const blur = useSyncExternalStore(settingsStore.subscribe, uiBlurOn, uiBlurOn);
   return (
     <View style={[styles.glass, style]}>
-      <BlurView intensity={intensity} tint="dark" experimentalBlurMethod="dimezisBlurView" style={StyleSheet.absoluteFill} />
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(12,14,20,0.55)" }]} />
+      {blur ? <BlurView intensity={intensity} tint="dark" experimentalBlurMethod="dimezisBlurView" style={StyleSheet.absoluteFill} /> : null}
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: blur ? "rgba(12,14,20,0.55)" : "rgba(14,16,24,0.96)" }]} />
       {children}
     </View>
   );

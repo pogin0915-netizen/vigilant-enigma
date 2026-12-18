@@ -1,14 +1,16 @@
+import { describeTarget, FPS_TARGETS, PERF_PROFILES, PROFILES } from "@sonora/core/perf/profiles";
 import { PROVIDER_CAPABILITIES } from "@sonora/core/providers/capabilities";
 import type { ProviderId } from "@sonora/core/providers/types";
 import React, { useState } from "react";
 import { ScrollView, Switch, Text, View } from "react-native";
 import { lyricsService } from "../platform/lyrics";
+import { perfStore } from "../platform/perfMeter";
 import { getPlayer } from "../platform/player";
 import { library, libraryStore } from "../state/library";
-import { settings, settingsStore } from "../state/settings";
+import { DEFAULT_PERF, settings, settingsStore } from "../state/settings";
 import { colors, radius, space, type } from "../theme";
 import { useStore } from "../util/store";
-import { Button, Section } from "../ui/kit";
+import { Button, Chip, Section } from "../ui/kit";
 import { ScanButton } from "./Home";
 
 const PROVIDERS: { id: ProviderId; name: string; status: string }[] = [
@@ -70,6 +72,10 @@ export function SettingsScreen() {
         </View>
       </Section>
 
+      <Section title="Performance">
+        <PerformanceSettings />
+      </Section>
+
       <Section title="Accessibility">
         <View style={{ paddingHorizontal: space.lg }}>
           <Row label="Reduce motion" hint="Stops sparks, pulsing and twinkling in the constellation and lowers its frame rate." value={st.reducedMotion} onChange={(v) => settings.set({ reducedMotion: v })} />
@@ -100,6 +106,55 @@ export function SettingsScreen() {
       {msg ? <Text style={[type.small, { paddingHorizontal: space.lg }]}>{msg}</Text> : null}
       <Text style={[type.tiny, { paddingHorizontal: space.lg, marginTop: space.lg }]}>Sonora 0.1.0</Text>
     </ScrollView>
+  );
+}
+
+function PerformanceSettings() {
+  const st = useStore(settingsStore);
+  const r = useStore(perfStore);
+  const perf = st.perf;
+  const snap = r.snapshot;
+  const target = describeTarget(perf.targetFps, perf.profile, snap.displayHz);
+  const measured = snap.frames > 0;
+  return (
+    <View style={{ paddingHorizontal: space.lg, gap: space.md }}>
+      <Text style={type.small}>Profile</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+        {PERF_PROFILES.map((id) => (
+          <Chip key={id} label={PROFILES[id].label} active={perf.profile === id} onPress={() => settings.setPerf({ profile: id })} />
+        ))}
+      </View>
+      <Text style={type.tiny}>{PROFILES[perf.profile].description}</Text>
+
+      <Text style={[type.small, { marginTop: space.sm }]}>Frame-rate target</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+        {FPS_TARGETS.map((f) => (
+          <Chip key={String(f)} label={f === "auto" ? "Auto" : `${f}`} active={perf.targetFps === f} onPress={() => settings.setPerf({ targetFps: f })} />
+        ))}
+      </View>
+      <Text style={type.tiny}>
+        A target is a request, not a promise. Android and the screen decide the real refresh rate, and Sonora can only draw at most once per display refresh. {target.note}
+      </Text>
+
+      <Row label="Show live frame-rate readout" hint="Small overlay on the constellation: drawn fps, 1% low, draw time, dropped frames." value={perf.overlay} onChange={(v) => settings.setPerf({ overlay: v })} />
+
+      <View style={{ padding: space.md, borderRadius: radius.md, backgroundColor: colors.surface, gap: 3 }}>
+        <Text style={type.body}>Measured on this phone</Text>
+        {measured ? (
+          <>
+            <Text style={type.small}>{`Drawn: ${snap.avgFps.toFixed(0)} fps (1% low ${snap.lowFps.toFixed(0)}) · frame time ${snap.avgFrameMs.toFixed(1)} ms, spread ±${snap.jitterMs.toFixed(1)} ms`}</Text>
+            <Text style={type.small}>{`Display delivering to Sonora: ${snap.displayHz ? `about ${snap.displayHz} Hz` : "not determined"}`}</Text>
+            <Text style={type.small}>{`Dropped frames: ${snap.droppedPct.toFixed(1)}% · time to record a frame ${snap.drawAvgMs.toFixed(1)} ms (p95 ${snap.drawP95Ms.toFixed(1)} ms)`}</Text>
+            <Text style={type.tiny}>{`Quality step ${r.level} of 2${r.live ? " (live)" : " · last reading from when the constellation was last on screen"}`}</Text>
+          </>
+        ) : (
+          <Text style={type.small}>Nothing yet. Open the Lyrics tab on a song with the constellation view for a few seconds, then come back.</Text>
+        )}
+        <Text style={type.tiny}>Frame-record time is JavaScript-side only; it does not include GPU work, so real cost is at least this. Memory and CPU are not available to JavaScript here: use `adb shell dumpsys meminfo app.sonora.mobile` or Android Studio's profiler.</Text>
+      </View>
+
+      <Button label="Reset performance settings" kind="ghost" onPress={() => settings.setPerf(DEFAULT_PERF)} />
+    </View>
   );
 }
 

@@ -58,3 +58,16 @@ The first constellation showed every word at once. The user supplied a screen re
 
 ## CI notes
 - `.github/workflows/android.yml` publishes the built APK to the `apk` branch (`sonora-release.apk`) and, on failure, the log tails to the `ci-logs` branch plus a run summary.
+
+## Overhaul, Phases 0 and 1 (performance engine)
+
+Audit first (`MOBILE_BASELINE.md`), then a micro-benchmark of the per-frame logic (`tools/bench-frame-logic.ts`): the pure math costs about a microsecond, so it was not rewritten. Changes target what the audit found:
+
+- `src/core/perf/frameStats.ts`: frame-time statistics (drawn fps, 1% low, jitter, dropped frames, display rate measured from vsync cadence, record time). Separate from the *target*; tested.
+- `src/core/perf/profiles.ts`: Performance / Balanced / Quality profiles, FPS targets (Auto, 60, 120, 144, 165, 240), an honest `describeTarget` (says when the display cannot reach a request), and `QualityGovernor` (steps visual detail down when frames run long). Tested.
+- Renderer: no fixed 30 fps cap (draws at the display rate, or at the chosen cap); per-phrase draw plans cached; next phrase laid out ahead of time; parsed colours cached; redraws throttled while paused and settled; glows drop to flat discs, then off, under load; frame times recorded; live overlay optional.
+- UI: `Glass` blur only in the Quality profile; position-driven parts (mini progress, seek bar, active lyric line) are isolated so the rest of the screen does not re-render every tick; plain-lyrics list rows are memoized.
+- Settings: new `perf` block with validation/merging for older saved settings; Settings → Performance section.
+- `LyricsTimeline.stateOf` no longer scans the word array.
+
+Verified: 205/205 core tests, root and mobile `tsc`, Android bundle. **Not verified: any on-device frame rate or smoothness change.**

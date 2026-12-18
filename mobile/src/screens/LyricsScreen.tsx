@@ -1,11 +1,11 @@
 import { canUseConstellation, getCapabilities } from "@sonora/core/providers/capabilities";
 import type { Lyrics, SyncLevel } from "@sonora/core/lyrics/types";
-import React, { useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ConstellationControls } from "../constellation/ConstellationControls";
 import { ConstellationView } from "../constellation/ConstellationView";
 import { useLyrics, type UseLyrics } from "../platform/lyrics";
-import { getPlayer, usePlayerState, usePosition } from "../platform/player";
+import { getPlayer, useActiveLine, usePlayerState, usePosition } from "../platform/player";
 import { nav } from "../state/nav";
 import { settings, settingsStore } from "../state/settings";
 import { colors, radius, space, type } from "../theme";
@@ -147,11 +147,44 @@ function TimingBar({ trackId, lyr }: { trackId: string; lyr: UseLyrics }) {
   );
 }
 
-function LinesView({ lyrics, timeline }: { lyrics: Lyrics; timeline: NonNullable<UseLyrics["timeline"]> }) {
-  const pos = usePosition(150);
-  const active = timeline.activeLineIndex(pos);
-  const ref = useRef<FlatList<Lyrics["lines"][number]>>(null);
-  const lines = lyrics.lines.filter((l) => l.words.length > 0);
+type Line = Lyrics["lines"][number];
+type Timeline = NonNullable<UseLyrics["timeline"]>;
+
+/** The words of the line being sung. The only part of the list that follows the playback position. */
+function ActiveWords({ line, wordMap }: { line: Line; wordMap: Map<string, { startMs: number }> }) {
+  const pos = usePosition(100);
+  return (
+    <>
+      {line.words.map((w, i) => {
+        const tw = wordMap.get(w.id);
+        const lit = tw ? pos >= tw.startMs : false;
+        return (
+          <Text key={w.id} style={lit ? { color: colors.text } : { color: colors.textFaint }}>
+            {w.text}
+            {i < line.words.length - 1 ? " " : ""}
+          </Text>
+        );
+      })}
+    </>
+  );
+}
+
+/** One lyric line. Memoized: it re-renders only when its own state (active / past) changes. */
+const LineRow = memo(function LineRow({ item, state, wordMap, timed }: { item: Line; state: "active" | "past" | "upcoming"; wordMap: Map<string, { startMs: number }>; timed: boolean }) {
+  const seekable = item.startMs !== undefined;
+  const perWord = state === "active" && item.words.some((w) => w.timing !== "none");
+  return (
+    <Pressable disabled={!seekable} onPress={() => item.startMs !== undefined && getPlayer().seek(item.startMs)} accessibilityRole="button" accessibilityLabel={`Lyric line: ${item.text}`}>
+      <Text style={[styles.line, state === "active" ? styles.lineActive : timed && state === "past" ? styles.linePast : undefined]}>{perWord ? <ActiveWords line={item} wordMap={wordMap} /> : item.text}</Text>
+    </Pressable>
+  );
+});
+
+function LinesView({ lyrics, timeline }: { lyrics: Lyrics; timeline: Timeline }) {
+  const active = useActiveLine(timeline, 100);
+  const ref = useRef<FlatList<Line>>(null);
+  const lines = useMemo(() => lyrics.lines.filter((l) => l.words.length > 0), [lyrics]);
+  const wordMap = useMemo(() => new Map(timeline.words.map((w) => [w.id, w] as const)), [timeline]);
 
   useEffect(() => {
     if (active < 0 || !timeline.isTimed) return;
@@ -163,31 +196,15 @@ function LinesView({ lyrics, timeline }: { lyrics: Lyrics; timeline: NonNullable
     <FlatList
       ref={ref}
       data={lines}
+      extraData={active}
       keyExtractor={(l) => l.id}
+      initialNumToRender={14}
+      windowSize={9}
+      maxToRenderPerBatch={8}
+      removeClippedSubviews
       contentContainerStyle={{ padding: space.xl, paddingBottom: 200 }}
       onScrollToIndexFailed={(info) => ref.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true })}
-      renderItem={({ item }) => {
-        const isActive = timeline.isTimed && item.index === active;
-        const seekable = item.startMs !== undefined;
-        return (
-          <Pressable disabled={!seekable} onPress={() => item.startMs !== undefined && getPlayer().seek(item.startMs)} accessibilityRole="button" accessibilityLabel={`Lyric line: ${item.text}`}>
-            <Text style={[styles.line, isActive ? styles.lineActive : timeline.isTimed && item.index < active ? styles.linePast : undefined]}>
-              {isActive && item.words.some((w) => w.timing !== "none")
-                ? item.words.map((w, i) => {
-                    const tw = timeline.words.find((x) => x.id === w.id);
-                    const lit = tw ? pos >= tw.startMs : false;
-                    return (
-                      <Text key={w.id} style={lit ? { color: colors.text } : { color: colors.textFaint }}>
-                        {w.text}
-                        {i < item.words.length - 1 ? " " : ""}
-                      </Text>
-                    );
-                  })
-                : item.text}
-            </Text>
-          </Pressable>
-        );
-      }}
+      renderItem={({ item }) => <LineRow item={item} timed={timeline.isTimed} wordMap={wordMap} state={timeline.isTimed && item.index === active ? "active" : timeline.isTimed && item.index < active ? "past" : "upcoming"} />}
     />
   );
 }
