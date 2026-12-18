@@ -1,6 +1,6 @@
 # Sonora Mobile — Status
 
-Last updated: 2026-12-17
+Last updated: 2026-12-18 (branch `sonora-mobile-overhaul`)
 
 ## One-line summary
 A complete Expo / React Native Android app exists in `mobile/` and passes typecheck, unit tests and a Hermes bundle.
@@ -12,7 +12,7 @@ The task asked to convert an "existing Sonora project". No Sonora code existed (
 ## What was actually run
 | Check | Result |
 |---|---|
-| `npx vitest run` (root, shared core) | 188/188 pass (includes 25 new Growth/reveal tests) |
+| `npx vitest run` (root, shared core) | 206/206 pass (18 added on the overhaul branch: pacer, meter, adaptive quality, LRCLIB parallel lookup, negative cache) |
 | `tsc --noEmit` in `mobile/` | clean |
 | `expo export --platform android` (Metro + Hermes) | succeeds, 3.5 MB `.hbc` bundle |
 | `expo prebuild --platform android` | succeeds; manifest inspected (see below) |
@@ -44,3 +44,12 @@ See `MOBILE_ROADMAP.md` for the per-item list.
 
 ## How to get an APK
 See `mobile/README.md`. Shortest route: push the repo to GitHub and run the "Android APK" workflow (`.github/workflows/android.yml`), which uploads debug and release APKs as an artifact.
+
+## Overhaul branch: what changed (all UNVERIFIED on a device)
+- **Frame rate**: the hard 30 fps cap is gone. Targets Max/30/60/120/144/165/240 (Settings > Display and performance). It is a cap only: Android and the panel decide the real rate. The optional FPS overlay shows *measured* drawn fps, the *observed* display callback rate, slowest frame and JS drawing time.
+- **Adaptive quality**: when measured fps stays under 80 % of the goal, glow, then starfield/edge glow are switched off; restored after sustained headroom.
+- **Idle battery**: constellation draws at 15 fps while playback is paused; the progress timer stops when the app is backgrounded or paused.
+- **Per-frame waste removed**: Skia color objects cached; manual-position JSON key cached (it was stringified every frame per phrase); `LyricsTimeline.stateOf` no longer does an O(n) `indexOf`.
+- **Lyrics**: LRCLIB exact lookup and search run in parallel; 8 s request timeout; in-memory cache over AsyncStorage; 30 min negative cache for genuine "not found" (network errors are never cached); cache size readout.
+- Test environment limits unchanged: no Android SDK and Google Maven/dl.google.com blocked by the sandbox proxy, so **no Gradle build and no APK**. The Hermes bundle (`expo export --platform android`) succeeds.
+- Not implemented on this branch yet: visualizer, themes studio, constellation editor upgrades (resize/rotate/3D/particles), EQ/crossfade/ReplayGain, widgets, universal search providers, Now Playing redesign. See MOBILE_NEXT_STEPS.md.

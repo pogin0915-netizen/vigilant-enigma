@@ -30,3 +30,13 @@ Record results and only then move statuses to VERIFIED.
 4. Spotify: library/metadata only if allowed under current developer terms; never drive visuals from its audio. Store tokens in `expo-secure-store`.
 5. Install `expo-navigation-bar` for true fullscreen; add drag reorder; per-track presets.
 6. Real signing keystore and Play Store listing.
+
+## Overhaul backlog (in order)
+1. Run the CI APK workflow, install, run the device checklist above; read the FPS overlay on a 90/120 Hz phone.
+2. Real audio data source for the visualizer (native module investigation), then waveform/spectrum/circular modes.
+3. Constellation editor: resize, rotate, connect nodes; particles and orbiting elements; 3D only if measured fps allows.
+4. Themes studio (colors, gradients, blur, typography, import/export JSON).
+5. Audio engine: EQ, crossfade, ReplayGain (needs native support beyond expo-audio; investigate).
+6. Now Playing overhaul, drag-reorder queue, tag/artwork reading.
+7. Android widget (needs a config plugin / native Glance code; cannot be built or tested without the SDK).
+8. Universal search providers, only after terms/auth review per provider.

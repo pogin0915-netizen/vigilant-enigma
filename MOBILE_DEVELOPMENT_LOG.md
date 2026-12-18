@@ -58,3 +58,10 @@ The first constellation showed every word at once. The user supplied a screen re
 
 ## CI notes
 - `.github/workflows/android.yml` publishes the built APK to the `apk` branch (`sonora-release.apk`) and, on failure, the log tails to the `ci-logs` branch plus a run summary.
+
+## 2026-12-18 — overhaul session 1 (branch sonora-mobile-overhaul)
+- Audited repo against docs. Docs were accurate: baseline 188 tests, tsc clean, Hermes bundle OK; Gradle/APK not possible here (network allowlist).
+- Found: hard 30 fps cap in ConstellationView; per-frame JSON.stringify and Skia.Color parsing; O(n) indexOf in LyricsTimeline.stateOf; no fetch timeout for LRCLIB; sequential LRCLIB requests; 250 ms progress timer always running.
+- Added `src/core/perf/frameMeter.ts` (FramePacer, FrameMeter, adaptQuality) with 15 tests. A first pacer compared against the last render time and dropped frames under +-1 ms jitter; replaced with a schedule-based pacer.
+- Lyrics: parallel lookup, timeout, memory cache, negative cache (+3 tests).
+- No device or emulator was available; none of the above is measured on hardware.
