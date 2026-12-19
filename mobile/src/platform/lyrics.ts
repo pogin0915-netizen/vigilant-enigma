@@ -5,6 +5,7 @@ import type { TrackQuery } from "@sonora/core/lyrics/match";
 import { parseLyricsText } from "@sonora/core/lyrics/parse";
 import { LrclibProvider } from "@sonora/core/lyrics/providers/lrclib";
 import { LyricsService, type CachedLyrics, type LyricsOutcome, type LyricsStore } from "@sonora/core/lyrics/service";
+import { effectiveOffsetMs } from "@sonora/core/lyrics/style";
 import { LyricsTimeline } from "@sonora/core/lyrics/timeline";
 import type { Lyrics } from "@sonora/core/lyrics/types";
 import type { Track } from "@sonora/core/providers/types";
@@ -14,29 +15,72 @@ import { useStore } from "../util/store";
 
 const PREFIX = "sonora.lyrics.";
 
-/** Lyrics cache persisted on the device so previously fetched lyrics work offline. */
+/** Lyrics cache persisted on the device so previously fetched lyrics work offline. A small in-memory layer avoids re-parsing JSON when tracks repeat. */
 class AsyncLyricsStore implements LyricsStore {
+  private readonly hot = new Map<string, CachedLyrics>();
+  private static readonly HOT_MAX = 40;
+
+  private remember(key: string, value: CachedLyrics): void {
+    this.hot.delete(key);
+    this.hot.set(key, value);
+    if (this.hot.size > AsyncLyricsStore.HOT_MAX) {
+      const oldest = this.hot.keys().next().value;
+      if (oldest !== undefined) this.hot.delete(oldest);
+    }
+  }
+
   async get(key: string): Promise<CachedLyrics | undefined> {
+    const h = this.hot.get(key);
+    if (h) {
+      this.remember(key, h);
+      return h;
+    }
     try {
       const raw = await AsyncStorage.getItem(PREFIX + key);
-      return raw ? (JSON.parse(raw) as CachedLyrics) : undefined;
+      if (!raw) return undefined;
+      const v = JSON.parse(raw) as CachedLyrics;
+      this.remember(key, v);
+      return v;
     } catch {
       return undefined;
     }
   }
   async put(key: string, value: CachedLyrics): Promise<void> {
+    this.remember(key, value);
     await AsyncStorage.setItem(PREFIX + key, JSON.stringify(value));
   }
   async delete(key: string): Promise<void> {
+    this.hot.delete(key);
     await AsyncStorage.removeItem(PREFIX + key);
   }
   async clear(): Promise<void> {
+    this.hot.clear();
     const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(PREFIX));
     if (keys.length > 0) await AsyncStorage.multiRemove(keys);
   }
+  /** Number of cached songs and their stored size. Reads every entry, so call it only on request. */
+  async info(): Promise<{ entries: number; bytes: number }> {
+    const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(PREFIX));
+    let bytes = 0;
+    const pairs = keys.length > 0 ? await AsyncStorage.multiGet(keys) : [];
+    for (const [, v] of pairs) bytes += v ? v.length : 0;
+    return { entries: keys.length, bytes };
+  }
 }
 
-export const lyricsService = new LyricsService([new LrclibProvider((url, init) => fetch(url, init))], new AsyncLyricsStore());
+const REQUEST_TIMEOUT_MS = 8000;
+
+/** fetch that gives up after a while, so being offline (or on a dead connection) falls back to the cache quickly. */
+function fetchWithTimeout(url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), REQUEST_TIMEOUT_MS);
+  init?.signal?.addEventListener("abort", () => ctl.abort());
+  return fetch(url, { ...(init?.headers ? { headers: init.headers } : {}), signal: ctl.signal }).finally(() => clearTimeout(timer));
+}
+
+const store = new AsyncLyricsStore();
+export const lyricsService = new LyricsService([new LrclibProvider(fetchWithTimeout)], store);
+export const lyricsCacheInfo = () => store.info();
 
 export function queryFor(t: Track): TrackQuery {
   return { title: t.title, artist: t.artists[0] ?? "", durationMs: t.durationMs, ...(t.album ? { album: t.album } : {}), ...(t.isrc ? { isrc: t.isrc } : {}) };
@@ -95,7 +139,7 @@ export function useLyrics(track: Track | undefined): UseLyrics {
     run(track, false);
   }, [track?.id, run]);
 
-  const offset = track ? (settings.timingOffsets[track.id] ?? 0) : 0;
+  const offset = track ? effectiveOffsetMs(settings.timingOffsets[track.id], settings.sync) : 0;
   const base = load.state === "ready" ? load.lyrics : undefined;
   const lyrics = useMemo(() => {
     if (!base) return undefined;

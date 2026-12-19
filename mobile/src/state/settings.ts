@@ -1,5 +1,6 @@
 import type { ConnectionDensity, LayoutKind } from "@sonora/core/constellation/types";
 import { isFpsTarget, isProfile, type FpsTarget, type PerfProfile } from "@sonora/core/perf/profiles";
+import { DEFAULT_LYRICS_STYLE, DEFAULT_SYNC, sanitizeLyricsStyle, sanitizeSync, type LyricsStyle, type SyncSettings } from "@sonora/core/lyrics/style";
 import { createStore, persistStore } from "../util/store";
 
 export interface PerfSettings {
@@ -37,6 +38,8 @@ export interface Preset {
 export interface SettingsState {
   constellation: ConstellationSettings;
   perf: PerfSettings;
+  lyricsStyle: LyricsStyle;
+  sync: SyncSettings;
   presets: Preset[];
   /** View used by the Lyrics tab. */
   lyricsView: "lines" | "constellation";
@@ -74,6 +77,8 @@ export const BUILT_IN_PRESETS: Preset[] = [
 export const settingsStore = createStore<SettingsState>({
   constellation: DEFAULT_CONSTELLATION,
   perf: DEFAULT_PERF,
+  lyricsStyle: DEFAULT_LYRICS_STYLE,
+  sync: DEFAULT_SYNC,
   presets: [],
   lyricsView: "constellation",
   estimateWordTiming: true,
@@ -83,6 +88,15 @@ export const settingsStore = createStore<SettingsState>({
 });
 
 export const settings = {
+  setLyricsStyle(patch: Partial<LyricsStyle>) {
+    settingsStore.set((s) => ({ lyricsStyle: sanitizeLyricsStyle({ ...s.lyricsStyle, ...patch }) }));
+  },
+  resetLyricsStyle() {
+    settingsStore.set({ lyricsStyle: DEFAULT_LYRICS_STYLE });
+  },
+  setSync(patch: Partial<SyncSettings>) {
+    settingsStore.set((s) => ({ sync: sanitizeSync({ ...s.sync, ...patch }) }));
+  },
   setPerf(patch: Partial<PerfSettings>) {
     settingsStore.set((s) => ({ perf: { ...s.perf, ...patch } }));
   },
@@ -136,6 +150,8 @@ export function validateSettings(raw: unknown): Partial<SettingsState> | undefin
       overlay: typeof p.overlay === "boolean" ? p.overlay : DEFAULT_PERF.overlay,
     };
   }
+  if (r.lyricsStyle) out.lyricsStyle = sanitizeLyricsStyle(r.lyricsStyle);
+  if (r.sync) out.sync = sanitizeSync(r.sync);
   if (Array.isArray(r.presets)) out.presets = r.presets as Preset[];
   if (r.lyricsView === "lines" || r.lyricsView === "constellation") out.lyricsView = r.lyricsView;
   if (typeof r.estimateWordTiming === "boolean") out.estimateWordTiming = r.estimateWordTiming;

@@ -1,7 +1,8 @@
 import { canUseConstellation, getCapabilities } from "@sonora/core/providers/capabilities";
 import type { Lyrics, SyncLevel } from "@sonora/core/lyrics/types";
+import { EASING_BEZIER, fontFamilyFor, lineVisual, type LyricsStyle } from "@sonora/core/lyrics/style";
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Animated, Easing, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ConstellationControls } from "../constellation/ConstellationControls";
 import { ConstellationView } from "../constellation/ConstellationView";
 import { useLyrics, type UseLyrics } from "../platform/lyrics";
@@ -149,19 +150,38 @@ function TimingBar({ trackId, lyr }: { trackId: string; lyr: UseLyrics }) {
 
 type Line = Lyrics["lines"][number];
 type Timeline = NonNullable<UseLyrics["timeline"]>;
+type WordTimes = Map<string, { startMs: number }>;
+
+function textStyleFor(st: LyricsStyle) {
+  return { fontFamily: fontFamilyFor(st.family), fontWeight: String(st.weight) as "400", fontSize: st.size, lineHeight: Math.round(st.size * st.lineSpacing), textAlign: st.align } as const;
+}
+
+/** Extra spaces between words to approximate a word-spacing setting (React Native has no word-spacing style). */
+function gapFor(st: LyricsStyle): string {
+  return " ".repeat(1 + Math.round(st.wordSpacing / Math.max(1, st.size * 0.3)));
+}
 
 /** The words of the line being sung. The only part of the list that follows the playback position. */
-function ActiveWords({ line, wordMap }: { line: Line; wordMap: Map<string, { startMs: number }> }) {
+function ActiveWords({ line, wordMap, st }: { line: Line; wordMap: WordTimes; st: LyricsStyle }) {
   const pos = usePosition(100);
+  const gap = gapFor(st);
   return (
     <>
       {line.words.map((w, i) => {
         const tw = wordMap.get(w.id);
         const lit = tw ? pos >= tw.startMs : false;
+        const litStyle =
+          st.highlight === "bold"
+            ? { color: st.activeColor, fontWeight: "800" as const }
+            : st.highlight === "glow"
+              ? { color: st.activeColor, textShadowColor: st.activeColor, textShadowRadius: 10, textShadowOffset: { width: 0, height: 0 } }
+              : st.highlight === "underline"
+                ? { color: st.activeColor, textDecorationLine: "underline" as const }
+                : { color: st.activeColor };
         return (
-          <Text key={w.id} style={lit ? { color: colors.text } : { color: colors.textFaint }}>
+          <Text key={w.id} style={lit ? litStyle : { color: st.inactiveColor }}>
             {w.text}
-            {i < line.words.length - 1 ? " " : ""}
+            {i < line.words.length - 1 ? gap : ""}
           </Text>
         );
       })}
@@ -169,19 +189,35 @@ function ActiveWords({ line, wordMap }: { line: Line; wordMap: Map<string, { sta
   );
 }
 
-/** One lyric line. Memoized: it re-renders only when its own state (active / past) changes. */
-const LineRow = memo(function LineRow({ item, state, wordMap, timed }: { item: Line; state: "active" | "past" | "upcoming"; wordMap: Map<string, { startMs: number }>; timed: boolean }) {
+/**
+ * One lyric line. Memoized: it re-renders only when its own state or the style changes. Moving between states
+ * animates scale and opacity with the configured duration and easing (native driver, no JS work per frame).
+ */
+const LineRow = memo(function LineRow({ item, state, wordMap, st }: { item: Line; state: "active" | "past" | "upcoming"; wordMap: WordTimes; st: LyricsStyle }) {
+  const target = lineVisual(state, st);
+  const scale = useRef(new Animated.Value(target.scale)).current;
+  const opacity = useRef(new Animated.Value(target.opacity)).current;
+  useEffect(() => {
+    const [a, b, c, d] = EASING_BEZIER[st.easing];
+    const config = { duration: st.animMs, easing: Easing.bezier(a, b, c, d), useNativeDriver: true } as const;
+    Animated.parallel([Animated.timing(scale, { toValue: target.scale, ...config }), Animated.timing(opacity, { toValue: target.opacity, ...config })]).start();
+  }, [target.scale, target.opacity, st.animMs, st.easing]);
+
   const seekable = item.startMs !== undefined;
   const perWord = state === "active" && item.words.some((w) => w.timing !== "none");
+  const origin = st.align === "left" ? "left center" : st.align === "right" ? "right center" : "center";
   return (
     <Pressable disabled={!seekable} onPress={() => item.startMs !== undefined && getPlayer().seek(item.startMs)} accessibilityRole="button" accessibilityLabel={`Lyric line: ${item.text}`}>
-      <Text style={[styles.line, state === "active" ? styles.lineActive : timed && state === "past" ? styles.linePast : undefined]}>{perWord ? <ActiveWords line={item} wordMap={wordMap} /> : item.text}</Text>
+      <Animated.View style={{ opacity, transform: [{ scale }], transformOrigin: origin, marginBottom: space.lg }}>
+        <Text style={[textStyleFor(st), { color: target.color }]}>{perWord ? <ActiveWords line={item} wordMap={wordMap} st={st} /> : st.wordSpacing > 0 ? item.text.replace(/ /g, gapFor(st)) : item.text}</Text>
+      </Animated.View>
     </Pressable>
   );
 });
 
 function LinesView({ lyrics, timeline }: { lyrics: Lyrics; timeline: Timeline }) {
   const active = useActiveLine(timeline, 100);
+  const st = useStore(settingsStore).lyricsStyle;
   const ref = useRef<FlatList<Line>>(null);
   const lines = useMemo(() => lyrics.lines.filter((l) => l.words.length > 0), [lyrics]);
   const wordMap = useMemo(() => new Map(timeline.words.map((w) => [w.id, w] as const)), [timeline]);
@@ -189,22 +225,24 @@ function LinesView({ lyrics, timeline }: { lyrics: Lyrics; timeline: Timeline })
   useEffect(() => {
     if (active < 0 || !timeline.isTimed) return;
     const idx = lines.findIndex((l) => l.index === active);
-    if (idx >= 0) ref.current?.scrollToIndex({ index: idx, viewPosition: 0.35, animated: true });
+    // React Native cannot set a scroll duration: 0 means jump, anything else is the platform's smooth scroll.
+    if (idx >= 0) ref.current?.scrollToIndex({ index: idx, viewPosition: 0.35, animated: st.scrollMs > 0 });
   }, [active]);
 
   return (
     <FlatList
       ref={ref}
+      style={{ backgroundColor: st.background }}
       data={lines}
-      extraData={active}
+      extraData={`${active}|${JSON.stringify(st)}`}
       keyExtractor={(l) => l.id}
       initialNumToRender={14}
       windowSize={9}
       maxToRenderPerBatch={8}
       removeClippedSubviews
       contentContainerStyle={{ padding: space.xl, paddingBottom: 200 }}
-      onScrollToIndexFailed={(info) => ref.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true })}
-      renderItem={({ item }) => <LineRow item={item} timed={timeline.isTimed} wordMap={wordMap} state={timeline.isTimed && item.index === active ? "active" : timeline.isTimed && item.index < active ? "past" : "upcoming"} />}
+      onScrollToIndexFailed={(info) => ref.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: st.scrollMs > 0 })}
+      renderItem={({ item }) => <LineRow item={item} wordMap={wordMap} st={st} state={timeline.isTimed && item.index === active ? "active" : timeline.isTimed && item.index < active ? "past" : "upcoming"} />}
     />
   );
 }

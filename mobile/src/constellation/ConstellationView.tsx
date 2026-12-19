@@ -4,6 +4,7 @@ import { layoutScene, toNormalized, type LayoutInput } from "@sonora/core/conste
 import { hashSeed, mulberry32 } from "@sonora/core/constellation/rng";
 import { DEFAULT_REVEAL, onsetEnergy, pickScene, revealEdge, revealNode, sceneTimes, type RevealNode, type RevealStyle } from "@sonora/core/constellation/reveal";
 import type { EdgeKind, Insets, LayoutResult, PlacedNode } from "@sonora/core/constellation/types";
+import { anticipationTimings } from "@sonora/core/lyrics/style";
 import { describeTarget, frameIntervalMs, PROFILES, QualityGovernor, type FpsTarget, type PerfProfile } from "@sonora/core/perf/profiles";
 import type { LyricsTimeline, TimedWord } from "@sonora/core/lyrics/timeline";
 import type { Lyrics } from "@sonora/core/lyrics/types";
@@ -177,8 +178,8 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
 
   // Everything the frame loop reads that changes without restarting the loop. `version` counts renders,
   // so the loop can tell "something may have changed" from "nothing changed, nothing is playing".
-  const live = useRef({ cs, manual, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine, spec, target: perf.targetFps, profile: perf.profile, layoutKey, version: 0 });
-  live.current = { cs, manual, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine, spec, target: perf.targetFps, profile: perf.profile, layoutKey, version: live.current.version + 1 };
+  const live = useRef({ cs, manual, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine, spec, target: perf.targetFps, profile: perf.profile, layoutKey, anticipationMs: st.sync.anticipationMs, version: 0 });
+  live.current = { cs, manual, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine, spec, target: perf.targetFps, profile: perf.profile, layoutKey, anticipationMs: st.sync.anticipationMs, version: live.current.version + 1 };
   const placedRef = useRef<{ nodes: PlacedNode[]; sceneIndex: number }>({ nodes: [], sceneIndex: 0 });
   /** Drag pointer = the label center, for every layout. */
   const drag = useRef<{ id: string; x: number; y: number } | undefined>(undefined);
@@ -322,8 +323,9 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
 
     const styleFor = (L: typeof live.current): RevealStyle => {
       const isGrowth = L.cs.layout === "growth";
-      if (L.reduced) return { ...DEFAULT_REVEAL, bigScale: isGrowth ? 1.8 : 1.3, popMs: 1, settleMs: 1 };
-      return { ...DEFAULT_REVEAL, bigScale: isGrowth ? GROWTH_BIG : 1.7, settleMs: L.cs.pastFadeMs };
+      const lead = anticipationTimings(L.anticipationMs);
+      if (L.reduced) return { ...DEFAULT_REVEAL, ...lead, bigScale: isGrowth ? 1.8 : 1.3, popMs: 1, settleMs: 1 };
+      return { ...DEFAULT_REVEAL, ...lead, bigScale: isGrowth ? GROWTH_BIG : 1.7, settleMs: L.cs.pastFadeMs };
     };
 
     /** Draw one phrase (edges first, then stars and labels). `q` is the quality step: 2 full, 1 flat glows, 0 no glows. */
