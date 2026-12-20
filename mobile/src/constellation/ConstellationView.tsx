@@ -3,6 +3,7 @@ import { labelOffset, starRadius } from "@sonora/core/constellation/growth";
 import { layoutScene, toNormalized, type LayoutInput } from "@sonora/core/constellation/layout";
 import { generate } from "@sonora/core/composition/generators";
 import { applyLinks, clampView, expandSelection, getXform, guidesFor, link as linkNodes, moveBy, panBy, pinnedPositions, snapPoint, zoomAt } from "@sonora/core/composition/ops";
+import { borderLook, headPhase, makeBorderGeom, pointAt, tailAlpha, tailSegments, type BorderGeom, type BorderSettings } from "@sonora/core/motion/borderLight";
 import { depthOf, depthTransform, sparkAt, speckAt, wobbleInto, wobblePhase, type DepthXform, type WobblePhase } from "@sonora/core/motion/depth";
 import type { Pos, PosMap, ViewState } from "@sonora/core/composition/types";
 import { hashSeed, mulberry32 } from "@sonora/core/constellation/rng";
@@ -21,6 +22,7 @@ import {
   Picture,
   PaintStyle,
   Skia,
+  StrokeCap,
   TileMode,
   type SkCanvas,
   type SkFont,
@@ -79,6 +81,9 @@ interface Kit {
   stroke: SkPaint;
   glowSoft: SkPaint;
   glowWide: SkPaint;
+  /** Border light: crisp line segments, and a blurred copy under the head. */
+  line: SkPaint;
+  lineGlow: SkPaint;
   edgeShaders: SkShader[];
   star: SkPath;
 }
@@ -258,6 +263,11 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
     let lastPos = -1;
     let colorKey = "";
     let bandKey = 0;
+    // Border light: geometry for the current canvas size, plus scratch values reused every frame.
+    let bGeom: BorderGeom | undefined;
+    const bs: BorderSettings = { intensity: 0, tail: 0, jump: 0, speed: 0, width: 0 };
+    const bp0 = { x: 0, y: 0 };
+    const bp1 = { x: 0, y: 0 };
     let accentHex = "#e6d3a3";
     let litHex = "#fff6dc";
 
@@ -720,28 +730,89 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
         }
       }
 
-      // --- screen-edge glow: pulses with word onsets (lyric-driven, not audio-driven) ------------
+      // --- screen edge: a light running around the border (default) or the older soft glow ------------
+      // Both are driven by the lyrics' word onsets, never by the audio.
       if (L.cs.edgeGlow) {
-        const band = bandKey;
         const pulse = reduced ? 0 : onsetEnergy(starts, posMs);
-        const base = index >= 0 ? 0.3 + 0.55 * pulse : 0.12;
-        const breathe = speed > 0 ? 0.06 * Math.sin(t * 0.002 * speed) : 0;
-        const intensity = Math.max(0, Math.min(1, base * (0.4 + 0.6 * (index >= 0 ? alpha : 1)) * Math.min(1.5, L.cs.glow) + breathe));
-        const rects = [
-          [0, 0, band, h],
-          [w - band, 0, band, h],
-          [0, 0, w, band],
-          [0, h - band, w, band],
-        ] as const;
-        for (let i = 0; i < 4; i++) {
-          const sh = kit.edgeShaders[i];
-          const r = rects[i];
-          if (!sh || !r) continue;
-          kit.fill.setShader(sh);
-          kit.fill.setAlphaf(intensity);
-          canvas.drawRect(Skia.XYWHRect(r[0], r[1], r[2], r[3]), kit.fill);
+        const present = index >= 0 ? 0.4 + 0.6 * alpha : 0.5;
+        if (L.cs.edgeStyle === "line") {
+          if (!bGeom || bGeom.w !== w || bGeom.h !== h) bGeom = makeBorderGeom(w, h, 3, 22);
+          bs.intensity = L.cs.borderIntensity;
+          bs.tail = L.cs.borderTail;
+          bs.jump = L.cs.borderJump;
+          bs.speed = L.cs.borderSpeed * speed; // 0 under reduced motion or animation speed 0
+          bs.width = L.cs.borderWidth;
+          const look = borderLook(bGeom, bs, pulse);
+          const gain = present * Math.min(1.5, L.cs.glow);
+          // faint ring: the border is always a continuous line, the light travels along it
+          kit.line.setColor(kit.accent);
+          kit.line.setAlphaf(Math.min(1, look.ringAlpha * gain));
+          kit.line.setStrokeWidth(Math.max(1, bs.width * 0.4));
+          const rr = Skia.XYWHRect(bGeom.inset, bGeom.inset, w - bGeom.inset * 2, h - bGeom.inset * 2);
+          canvas.drawRRect(Skia.RRectXY(rr, bGeom.radius, bGeom.radius), kit.line);
+          if (L.cs.glow > 0) {
+            const headD = (reduced ? 0 : headPhase(starts, posMs, curSec, bs)) * bGeom.perimeter;
+            const n = tailSegments(look.tailPx, q >= 2 ? 8 : q === 1 ? 16 : 28, q >= 2 ? 120 : 60);
+            const stepPx = look.tailPx / n;
+            const headA = Math.min(1, look.headAlpha * gain);
+            const emN = kit.emColors.length - 1;
+            pointAt(bGeom, headD, bp0);
+            for (let j = 0; j < n; j++) {
+              pointAt(bGeom, headD - (j + 1) * stepPx, bp1);
+              const u = 1 - j / n;
+              const a = tailAlpha(j, n, headA);
+              if (a > 0.01) {
+                // brighter and thicker near the head, thinning to the ring width at the far end
+                kit.line.setColor(kit.emColors[Math.round(u * u * emN)] ?? kit.accent);
+                kit.line.setAlphaf(a);
+                kit.line.setStrokeWidth(bs.width * 0.4 + (look.width - bs.width * 0.4) * u);
+                const dx = bp0.x - bp1.x;
+                const dy = bp0.y - bp1.y;
+                const len = Math.hypot(dx, dy) || 1;
+                // end 0.5 px past the next point so neighbouring segments overlap and leave no seam
+                canvas.drawLine(bp0.x + (dx / len) * 0.4, bp0.y + (dy / len) * 0.4, bp1.x - (dx / len) * 0.5, bp1.y - (dy / len) * 0.5, kit.line);
+                if (q >= 2 && j < n * 0.35) {
+                  kit.lineGlow.setColor(kit.accent);
+                  kit.lineGlow.setAlphaf(a * 0.5);
+                  kit.lineGlow.setStrokeWidth(look.width * 2.6);
+                  canvas.drawLine(bp0.x, bp0.y, bp1.x, bp1.y, kit.lineGlow);
+                }
+              }
+              bp0.x = bp1.x;
+              bp0.y = bp1.y;
+            }
+            // the head itself: a small bright point with a soft halo
+            pointAt(bGeom, headD, bp1);
+            if (q >= 2) {
+              kit.glowWide.setColor(kit.accent);
+              kit.glowWide.setAlphaf(Math.min(0.8, headA * 0.55));
+              canvas.drawCircle(bp1.x, bp1.y, look.width * 2.4, kit.glowWide);
+            }
+            kit.fill.setColor(kit.lit);
+            kit.fill.setAlphaf(headA);
+            canvas.drawCircle(bp1.x, bp1.y, look.width * 0.62, kit.fill);
+          }
+        } else {
+          const band = bandKey;
+          const base = index >= 0 ? 0.3 + 0.55 * pulse : 0.12;
+          const breathe = speed > 0 ? 0.06 * Math.sin(t * 0.002 * speed) : 0;
+          const intensity = Math.max(0, Math.min(1, base * (0.4 + 0.6 * (index >= 0 ? alpha : 1)) * Math.min(1.5, L.cs.glow) + breathe));
+          const rects = [
+            [0, 0, band, h],
+            [w - band, 0, band, h],
+            [0, 0, w, band],
+            [0, h - band, w, band],
+          ] as const;
+          for (let i = 0; i < 4; i++) {
+            const sh = kit.edgeShaders[i];
+            const r = rects[i];
+            if (!sh || !r) continue;
+            kit.fill.setShader(sh);
+            kit.fill.setAlphaf(intensity);
+            canvas.drawRect(Skia.XYWHRect(r[0], r[1], r[2], r[3]), kit.fill);
+          }
+          kit.fill.setShader(null);
         }
-        kit.fill.setShader(null);
       }
 
       // The camera (zoom and pan) applies to the words, not to the screen-edge glow.
@@ -1064,6 +1135,15 @@ function makeKit(w: number, h: number, band: number): Kit {
   const glowWide = Skia.Paint();
   glowWide.setAntiAlias(true);
   glowWide.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, 10, true));
+  const line = Skia.Paint();
+  line.setAntiAlias(true);
+  line.setStyle(PaintStyle.Stroke);
+  line.setStrokeCap(StrokeCap.Butt);
+  const lineGlow = Skia.Paint();
+  lineGlow.setAntiAlias(true);
+  lineGlow.setStyle(PaintStyle.Stroke);
+  lineGlow.setStrokeCap(StrokeCap.Round);
+  lineGlow.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, 6, true));
   const kit: Kit = {
     fonts: new Map(),
     bg: Skia.Color(BG),
@@ -1075,6 +1155,8 @@ function makeKit(w: number, h: number, band: number): Kit {
     stroke,
     glowSoft,
     glowWide,
+    line,
+    lineGlow,
     edgeShaders: makeEdgeShaders(w, h, "#e6d3a3", band),
     star: makeStarPath(),
   };

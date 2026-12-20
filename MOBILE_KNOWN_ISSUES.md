@@ -58,3 +58,4 @@
 - Keys screen: entered values are not tested against Spotify, SoundCloud or YouTube because nothing uses them yet. Only the lyrics server address is used (and has a Test button).
 - Lyric timing: warnings only appear for lyrics fetched after this build (older saved lyrics do not know their recording length; use Refresh).
 - Landscape on a short phone (about 360 dp tall): the header, status, timing bar, mini-player and tab bar together take most of the height, the lyric list gets very little, and in the layout mock the timing bar still overlapped the dock by about 15 px. Portrait is fine. Not yet fixed.
+- Border light: not measured on a device. If it costs frames, lower tail length or switch the edge style to Soft glow; the quality governor also drops the blur and halves the segment count under load.

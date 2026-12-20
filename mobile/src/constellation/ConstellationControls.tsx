@@ -1,3 +1,4 @@
+import { BORDER_RANGES } from "@sonora/core/motion/borderLight";
 import { LAYOUT_KINDS, type ConnectionDensity, type LayoutKind } from "@sonora/core/constellation/types";
 import React, { useState } from "react";
 import { Modal, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
@@ -5,6 +6,7 @@ import { BUILT_IN_PRESETS, DEFAULT_CONSTELLATION, settings, settingsStore, type 
 import { colors, radius, space, type, themed } from "../theme";
 import { useStore } from "../util/store";
 import { Button, Chip, Slider } from "../ui/kit";
+import { ChipRow } from "../ui/controls";
 
 const LAYOUT_LABEL: Record<LayoutKind, string> = {
   growth: "Growth",
@@ -90,15 +92,49 @@ export function ConstellationControls({ visible, onClose, trackId, editing, onTo
                 <Slider label="Depth strength" value={st.motion.intensity} onChange={(v) => settings.setMotion({ intensity: Math.round(v * 20) / 20 })} />
               </Row>
             ) : null}
-            <Row label={`Edge glow reach  ${Math.round(cs.edgeReach * 100)}%`}>
-              <Slider label="Edge glow reach" value={(cs.edgeReach - 0.3) / 2.7} onChange={(v) => set({ edgeReach: Math.round((0.3 + v * 2.7) * 20) / 20 })} />
-            </Row>
             <Row label={`Connection reach  ${cs.lineReach >= 1 ? "no limit" : `${Math.round(cs.lineReach * 100)}% of the screen`}`}>
               <Slider label="Connection reach" value={(cs.lineReach - 0.15) / 0.85} onChange={(v) => set({ lineReach: Math.round((0.15 + v * 0.85) * 20) / 20 })} />
             </Row>
             <Toggle label="Starfield" value={cs.starfield} onChange={(v) => set({ starfield: v })} />
             <Toggle label="Sparks around the active word" value={cs.particles} onChange={(v) => set({ particles: v })} />
-            <Toggle label="Screen-edge glow (follows the lyrics)" value={cs.edgeGlow} onChange={(v) => set({ edgeGlow: v })} />
+            <Toggle label="Screen-edge light (follows the lyrics)" value={cs.edgeGlow} onChange={(v) => set({ edgeGlow: v })} />
+            {cs.edgeGlow ? (
+              <>
+                <ChipRow
+                  label="Edge style"
+                  options={[
+                    { id: "line", label: "Running line" },
+                    { id: "glow", label: "Soft glow" },
+                  ]}
+                  value={cs.edgeStyle}
+                  onChange={(v) => set({ edgeStyle: v })}
+                />
+                {cs.edgeStyle === "line" ? (
+                  <>
+                    <Text style={type.tiny}>The line reacts to when words are sung (the lyrics' timing), not to the sound itself.</Text>
+                    <Row label={`Beat strength  ${cs.borderIntensity === 0 ? "steady" : `${Math.round(cs.borderIntensity * 100)}%`}`}>
+                      <Slider label="Beat strength" value={cs.borderIntensity} onChange={(v) => set({ borderIntensity: Math.round(v * 20) / 20 })} />
+                    </Row>
+                    <Row label={`Beat jump  ${cs.borderJump === 0 ? "none" : `${(cs.borderJump * 100).toFixed(1)}% of the border per word`}`}>
+                      <Slider label="Beat jump" value={cs.borderJump / BORDER_RANGES.jump[1]} onChange={(v) => set({ borderJump: Math.round(v * BORDER_RANGES.jump[1] * 200) / 200 })} />
+                    </Row>
+                    <Row label={`Tail length  ${Math.round(cs.borderTail * 100)}% of the border`}>
+                      <Slider label="Tail length" value={(cs.borderTail - BORDER_RANGES.tail[0]) / (BORDER_RANGES.tail[1] - BORDER_RANGES.tail[0])} onChange={(v) => set({ borderTail: Math.round((BORDER_RANGES.tail[0] + v * (BORDER_RANGES.tail[1] - BORDER_RANGES.tail[0])) * 100) / 100 })} />
+                    </Row>
+                    <Row label={`Drift speed  ${cs.borderSpeed === 0 ? "still" : `${cs.borderSpeed.toFixed(1)}×`}`}>
+                      <Slider label="Drift speed" value={cs.borderSpeed / BORDER_RANGES.speed[1]} onChange={(v) => set({ borderSpeed: Math.round(v * BORDER_RANGES.speed[1] * 10) / 10 })} />
+                    </Row>
+                    <Row label={`Line thickness  ${cs.borderWidth.toFixed(1)}`}>
+                      <Slider label="Line thickness" value={(cs.borderWidth - BORDER_RANGES.width[0]) / (BORDER_RANGES.width[1] - BORDER_RANGES.width[0])} onChange={(v) => set({ borderWidth: Math.round((BORDER_RANGES.width[0] + v * (BORDER_RANGES.width[1] - BORDER_RANGES.width[0])) * 2) / 2 })} />
+                    </Row>
+                  </>
+                ) : (
+                  <Row label={`Soft glow reach  ${Math.round(cs.edgeReach * 100)}%`}>
+                    <Slider label="Soft glow reach" value={(cs.edgeReach - 0.3) / 2.7} onChange={(v) => set({ edgeReach: Math.round((0.3 + v * 2.7) * 20) / 20 })} />
+                  </Row>
+                )}
+              </>
+            ) : null}
           </Group>
 
           <Group title="Arrange words">

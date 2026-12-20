@@ -106,3 +106,13 @@ Root causes, found by reading the layout hierarchy:
 Also: the timing bar's two rows could be wider than a narrow screen; each row now wraps as whole groups. The lyric list keeps scroll slack (60% of its own height) so the last lines can reach the reading position.
 
 Checked: layout mock (CSS flexbox imitation of these styles, Chromium) at 320x640, 360x780, 393x852, 412x915, 800x1280 and 780x360 landscape with a 48 dp cutout: before, the timing bar was 134 to 182 px under the dock and the attribution was clipped at every phone width; after, 0 px overlap in portrait sizes. Also 326 unit tests, ESLint, tsc, Hermes bundle. **This is not a device or emulator test** (no Android SDK here).
+
+## Border light (running line around the screen edge)
+
+The old screen edge was four fading gradient strips whose brightness pulsed. It is now (default "Running line") a continuous faint ring around the screen with a bright head and a fading tail that travels along it, with real rounded corners.
+
+- Geometry and timing are pure code in `src/core/motion/borderLight.ts` (15 tests). The head position is a function of the clock and the playback position: a steady drift plus a small step forward each time a word starts, so seeking and pausing stay consistent.
+- "Beat" means the lyrics' word onsets. Sonora does not analyse audio (no FFT, no microphone, and Spotify audio must not drive visuals), so the line follows when words are sung, not the sound. It will not follow an instrumental section or a beat between words.
+- Settings (Lyrics, constellation settings, "Screen-edge light"): style (Running line / Soft glow, the old one is kept), beat strength (brightness, thickness and tail growth per word; 0 = steady), beat jump (how far it steps per word), tail length, drift speed (0 = still), line thickness. Reduced motion shows only the still ring.
+- Quality steps: full quality draws a glowing head and up to 120 tail segments, lower levels draw fewer segments and no blur.
+- Rendering uses Skia `drawLine` segments with fading alpha and width. Checked only as a Chromium canvas preview of the same math; **not seen on a device**, so seams between segments, frame cost on your phone and the exact look are unverified.

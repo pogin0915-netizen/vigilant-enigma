@@ -1,3 +1,4 @@
+import { clampBorder, DEFAULT_BORDER } from "@sonora/core/motion/borderLight";
 import type { ConnectionDensity, LayoutKind } from "@sonora/core/constellation/types";
 import { isFpsTarget, isProfile, type FpsTarget, type PerfProfile } from "@sonora/core/perf/profiles";
 import { DEFAULT_LYRICS_STYLE, DEFAULT_SYNC, sanitizeLyricsStyle, sanitizeSync, type LyricsStyle, type SyncSettings } from "@sonora/core/lyrics/style";
@@ -30,6 +31,14 @@ export interface ConstellationSettings {
   starfield: boolean;
   particles: boolean;
   edgeGlow: boolean;
+  /** "line" is a light that runs around the screen edge; "glow" is the older soft edge gradient. */
+  edgeStyle: "line" | "glow";
+  /** Border light (edgeStyle "line"); see core/motion/borderLight. Beat = lyric word onsets, not audio. */
+  borderIntensity: number;
+  borderTail: number;
+  borderJump: number;
+  borderSpeed: number;
+  borderWidth: number;
   /** Time a sung word takes to shrink from big to its small resting size, ms. */
   pastFadeMs: number;
   /** How far the screen-edge glow reaches into the screen, as a multiple of the normal width (0.3..3). */
@@ -84,6 +93,12 @@ export const DEFAULT_CONSTELLATION: ConstellationSettings = {
   starfield: false,
   particles: false,
   edgeGlow: true,
+  edgeStyle: "line",
+  borderIntensity: DEFAULT_BORDER.intensity,
+  borderTail: DEFAULT_BORDER.tail,
+  borderJump: DEFAULT_BORDER.jump,
+  borderSpeed: DEFAULT_BORDER.speed,
+  borderWidth: DEFAULT_BORDER.width,
   pastFadeMs: 700,
   edgeReach: 1,
   lineReach: 1,
@@ -221,7 +236,11 @@ export function validateSettings(raw: unknown): Partial<SettingsState> | undefin
   if (!raw || typeof raw !== "object") return undefined;
   const r = raw as Record<string, unknown>;
   const out: Partial<SettingsState> = {};
-  if (r.constellation && typeof r.constellation === "object") out.constellation = { ...DEFAULT_CONSTELLATION, ...(r.constellation as Partial<ConstellationSettings>) };
+  if (r.constellation && typeof r.constellation === "object") {
+    const c = r.constellation as Partial<ConstellationSettings>;
+    const b = clampBorder({ intensity: c.borderIntensity, tail: c.borderTail, jump: c.borderJump, speed: c.borderSpeed, width: c.borderWidth });
+    out.constellation = { ...DEFAULT_CONSTELLATION, ...c, edgeStyle: c.edgeStyle === "glow" ? "glow" : "line", borderIntensity: b.intensity, borderTail: b.tail, borderJump: b.jump, borderSpeed: b.speed, borderWidth: b.width };
+  }
   if (r.perf && typeof r.perf === "object") {
     const p = r.perf as Partial<PerfSettings>;
     out.perf = {
