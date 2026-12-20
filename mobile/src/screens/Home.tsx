@@ -99,7 +99,7 @@ export function HomeScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={{ paddingTop: space.xl, paddingBottom: 170 }}>
+    <ScrollView contentContainerStyle={{ paddingTop: space.xl, paddingBottom: space.xl }}>
       <Text style={[type.title, { paddingHorizontal: space.lg, marginBottom: space.xl }]}>Home</Text>
 
       {player.track ? (

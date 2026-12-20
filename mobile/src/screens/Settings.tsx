@@ -30,7 +30,7 @@ export function SettingsScreen() {
   const [msg, setMsg] = useState<string | undefined>();
 
   return (
-    <ScrollView contentContainerStyle={{ paddingTop: space.xl, paddingBottom: 170 }}>
+    <ScrollView contentContainerStyle={{ paddingTop: space.xl, paddingBottom: space.xl }}>
       <Text style={[type.title, { paddingHorizontal: space.lg, marginBottom: space.xl }]}>Settings</Text>
 
       <Section title="Music on this device">

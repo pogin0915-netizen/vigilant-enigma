@@ -15,6 +15,9 @@ import { colors, radius, space, type, themed } from "../theme";
 import { useStore } from "../util/store";
 import { Button, Chip, Empty, IconButton } from "../ui/kit";
 
+/** Toolbar button touch target (dp). 44 is the common minimum for comfortable, unambiguous taps. */
+const TOOL = 44;
+
 const LEVEL_LABEL: Record<SyncLevel, string> = {
   none: "Not synced",
   line: "Line-synced",
@@ -50,10 +53,10 @@ export function LyricsScreen() {
             {track.artists.join(", ")}
           </Text>
         </View>
-        <IconButton name="swap-horizontal" label="Switch between lyrics and constellation" active={view === "constellation"} onPress={() => settings.set({ lyricsView: view === "constellation" ? "lines" : "constellation" })} />
-        {view === "constellation" ? <IconButton name="color-wand-outline" label="Constellation settings" onPress={() => setControls(true)} /> : null}
-        {view === "constellation" ? <IconButton name="expand-outline" label="Fullscreen constellation" onPress={() => nav.fullscreen(true)} /> : null}
-        <IconButton name="create-outline" label="Add or paste your own lyrics" onPress={() => setPaste(true)} />
+        <IconButton box={TOOL} name="swap-horizontal" label="Switch between lyrics and constellation" active={view === "constellation"} onPress={() => settings.set({ lyricsView: view === "constellation" ? "lines" : "constellation" })} />
+        {view === "constellation" ? <IconButton box={TOOL} name="color-wand-outline" label="Constellation settings" onPress={() => setControls(true)} /> : null}
+        {view === "constellation" ? <IconButton box={TOOL} name="expand-outline" label="Fullscreen constellation" onPress={() => nav.fullscreen(true)} /> : null}
+        <IconButton box={TOOL} name="create-outline" label="Add or paste your own lyrics" onPress={() => setPaste(true)} />
       </View>
 
       {!constellationAllowed ? (
@@ -139,15 +142,18 @@ function Status({ lyr, trackDurationMs }: { lyr: UseLyrics; trackDurationMs: num
   const v = l.syncLevel === "none" ? undefined : checkVersion(l.meta, trackDurationMs);
   return (
     <View>
-    <View style={styles.status}>
-      <Chip label={LEVEL_LABEL[l.syncLevel]} active={l.syncLevel === "word" || l.syncLevel === "syllable"} />
-      {l.estimated ? <Chip label="Word timing estimated" /> : null}
-      <Text style={[type.tiny, { flexShrink: 1 }]} numberOfLines={1}>
-        {l.source.attribution ?? l.source.provider}
-        {lyr.load.state === "ready" && lyr.load.fromCache ? " · saved" : ""}
-        {lyr.load.state === "ready" && !lyr.load.manual && lyr.load.confidence < 1 ? ` · match ${(lyr.load.confidence * 100).toFixed(0)}%` : ""}
-      </Text>
-    </View>
+      <View style={styles.status}>
+        <View style={styles.chips}>
+          <Chip compact label={LEVEL_LABEL[l.syncLevel]} active={l.syncLevel === "word" || l.syncLevel === "syllable"} />
+          {l.estimated ? <Chip compact label="Word timing estimated" /> : null}
+        </View>
+        {/* Own line, allowed to wrap: the attribution is long and variable, so it must never share a no-wrap row with the chips. */}
+        <Text style={type.tiny} numberOfLines={2}>
+          {l.source.attribution ?? l.source.provider}
+          {lyr.load.state === "ready" && lyr.load.fromCache ? " · saved" : ""}
+          {lyr.load.state === "ready" && !lyr.load.manual && lyr.load.confidence < 1 ? ` · match ${(lyr.load.confidence * 100).toFixed(0)}%` : ""}
+        </Text>
+      </View>
     {v?.state === "different" ? (
       <Notice tone="warn" text={`These lyrics were timed for a recording ${Math.abs(Math.round(v.diffMs / 1000))} s ${v.diffMs > 0 ? "longer" : "shorter"} than your file (a different cut?), so lines may be early or late. Tap Sync below to fix it by ear.`} />
     ) : null}
@@ -164,27 +170,34 @@ function TimingBar({ trackId, lyr, syncing, onSync }: { trackId: string; lyr: Us
   const Step = ({ d, label }: { d: number; label: string }) => <Chip label={label} onPress={() => bump(d)} />;
   return (
     <View style={styles.timingBox}>
+      {/* Each row is two groups that stay intact; on a narrow screen a whole group drops to the next line instead of one chip being orphaned. */}
       <View style={styles.timing}>
-        <Text style={type.tiny}>YOUR TIMING</Text>
-        <Text style={[type.small, { minWidth: 72, textAlign: "center" }]}>
-          {offset > 0 ? "+" : ""}
-          {offset} ms
-        </Text>
-        {offset !== 0 ? <Button label="Reset" kind="ghost" onPress={() => settings.setTimingOffset(trackId, 0)} /> : null}
-        <View style={{ flex: 1 }} />
-        <Chip label={syncing ? "Cancel" : "Sync by ear"} active={syncing} onPress={onSync} />
-        {l.syncLevel === "line" ? <Chip label={st.estimateWordTiming ? "Estimating words" : "Estimate words"} active={st.estimateWordTiming} onPress={() => settings.set({ estimateWordTiming: !st.estimateWordTiming })} /> : null}
+        <View style={styles.group}>
+          <Text style={type.tiny}>YOUR TIMING</Text>
+          <Text style={[type.small, { minWidth: 72, textAlign: "center" }]}>
+            {offset > 0 ? "+" : ""}
+            {offset} ms
+          </Text>
+          {offset !== 0 ? <Button label="Reset" kind="ghost" onPress={() => settings.setTimingOffset(trackId, 0)} /> : null}
+        </View>
+        <View style={styles.group}>
+          <Chip label={syncing ? "Cancel" : "Sync by ear"} active={syncing} onPress={onSync} />
+          {l.syncLevel === "line" ? <Chip label={st.estimateWordTiming ? "Estimating words" : "Estimate words"} active={st.estimateWordTiming} onPress={() => settings.set({ estimateWordTiming: !st.estimateWordTiming })} /> : null}
+        </View>
       </View>
       <View style={styles.timing}>
-        <Text style={type.tiny}>EARLIER</Text>
-        <Step d={-1000} label="1 s" />
-        <Step d={-250} label="250" />
-        <Step d={-50} label="50" />
-        <View style={{ flex: 1 }} />
-        <Text style={type.tiny}>LATER</Text>
-        <Step d={50} label="50" />
-        <Step d={250} label="250" />
-        <Step d={1000} label="1 s" />
+        <View style={styles.group}>
+          <Text style={type.tiny}>EARLIER</Text>
+          <Step d={-1000} label="1 s" />
+          <Step d={-250} label="250" />
+          <Step d={-50} label="50" />
+        </View>
+        <View style={styles.group}>
+          <Text style={type.tiny}>LATER</Text>
+          <Step d={50} label="50" />
+          <Step d={250} label="250" />
+          <Step d={1000} label="1 s" />
+        </View>
       </View>
     </View>
   );
@@ -258,6 +271,9 @@ const LineRow = memo(function LineRow({ item, state, wordMap, st, onPick }: { it
 });
 
 function LinesView({ lyrics, timeline, onPick }: { lyrics: Lyrics; timeline: Timeline; onPick?: ((line: Line) => void) | undefined }) {
+  // The list ends above the dock (the dock is in the layout flow). This slack is only so the last lines can still be
+  // scrolled up to the reading position (35% from the top); it scales with the list height, not with the screen.
+  const [listH, setListH] = useState(0);
   const active = useActiveLine(timeline, 100);
   const st = useStore(settingsStore).lyricsStyle;
   const ref = useRef<FlatList<Line>>(null);
@@ -275,6 +291,7 @@ function LinesView({ lyrics, timeline, onPick }: { lyrics: Lyrics; timeline: Tim
     <FlatList
       ref={ref}
       style={{ backgroundColor: st.background }}
+      onLayout={(e) => setListH(Math.round(e.nativeEvent.layout.height))}
       data={lines}
       extraData={`${active}|${onPick ? 1 : 0}|${JSON.stringify(st)}`}
       keyExtractor={(l) => l.id}
@@ -282,7 +299,7 @@ function LinesView({ lyrics, timeline, onPick }: { lyrics: Lyrics; timeline: Tim
       windowSize={9}
       maxToRenderPerBatch={8}
       removeClippedSubviews
-      contentContainerStyle={{ padding: space.xl, paddingBottom: 200 }}
+      contentContainerStyle={{ padding: space.xl, paddingBottom: space.xl + Math.round(listH * 0.6) }}
       onScrollToIndexFailed={(info) => ref.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: st.scrollMs > 0 })}
       renderItem={({ item }) => <LineRow item={item} wordMap={wordMap} st={st} onPick={onPick} state={timeline.isTimed && item.index === active ? "active" : timeline.isTimed && item.index < active ? "past" : "upcoming"} />}
     />
@@ -338,11 +355,13 @@ function PasteLyrics({ visible, onClose, onSave }: { visible: boolean; onClose: 
 }
 
 const styles = themed(() => ({
-  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg, paddingVertical: space.sm, gap: 2 },
+  header: { flexDirection: "row", alignItems: "center", paddingLeft: space.lg, paddingRight: space.sm, paddingVertical: space.xs, gap: space.xs },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   notice: { marginHorizontal: space.lg, marginBottom: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
-  status: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm },
-  timing: { flexDirection: "row", alignItems: "center", gap: space.xs, paddingHorizontal: space.lg, paddingVertical: space.xs },
+  status: { gap: space.xs, paddingHorizontal: space.lg, paddingBottom: space.sm },
+  chips: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.xs },
+  timing: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: space.md, rowGap: space.xs, paddingHorizontal: space.lg, paddingVertical: space.xs },
+  group: { flexDirection: "row", alignItems: "center", gap: space.xs },
   timingBox: { paddingBottom: space.xs },
   caption: { position: "absolute", left: space.xl, right: space.xl, bottom: space.lg, alignItems: "center", opacity: 0 },
   captionText: { color: colors.text, fontSize: 16, textAlign: "center", textShadowColor: "#000", textShadowRadius: 8 },

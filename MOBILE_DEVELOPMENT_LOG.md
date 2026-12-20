@@ -92,3 +92,17 @@ Verified: 311/311 unit tests, ESLint, root and mobile `tsc`, Hermes bundle. **No
 - Lyric timing: lyrics now remember the length of the recording they were timed for and warn when it differs from the file by more than 2.5 s (different cut); "Sync by ear" (tap the line you hear now); finer nudge steps (50 ms to 1 s); Bluetooth presets for the global offset; estimated word timing no longer stretches a short line across a long gap.
 - Honest limit: these tools fix a constant shift. Lyrics whose timing drifts through the song (different tempo or edit in the middle) cannot be fixed by one offset.
 Verified: 326 unit tests, ESLint, tsc. Not verified on a device.
+
+## Lyrics screen layout fixes (targeted bug-fix, no redesign)
+
+Root causes, found by reading the layout hierarchy:
+
+1. **Content behind the bottom navigation.** The dock (mini-player + tab bar) was `position: absolute` over a screen area that filled the whole window. Nothing reserved its height. Lists hid it with guessed `paddingBottom` numbers (160/170/200), but the Lyrics screen's fixed bottom parts (the timing bar, the constellation, the arrange toolbar) had no such padding and were drawn under the dock. Fix: the dock is now an ordinary child below the screen area in one column, so the screen is exactly the space above it, on any screen size or inset. The guessed paddings were replaced (`space.xl`).
+2. **Mini-player and tab bar too close.** Gap was `space.xs` (4) while the tab bar's own margin is `space.sm` (8). Both now use `space.sm`; the bottom (gesture/3-button navigation) inset is added by the dock. Left and right insets (display cutout in landscape) are applied to the screen and dock column.
+3. **"Lyrics from..." cut off.** The attribution was one `numberOfLines={1}` text sharing a no-wrap row with two chips. It now has its own line (up to two lines) under a wrapping chip row.
+4. **Chip weight.** Added `Chip compact` (smaller padding and type) for the read-only status chips only. Tappable chips keep their size.
+5. **Crowded toolbar.** The header buttons were 36 dp with overlapping 8 dp hit areas and a 2 dp gap. `IconButton` got an optional `box` prop; the Lyrics header uses `box={44}` with no hit slop and 4 dp gaps. The mini-player and queue buttons are unchanged.
+
+Also: the timing bar's two rows could be wider than a narrow screen; each row now wraps as whole groups. The lyric list keeps scroll slack (60% of its own height) so the last lines can reach the reading position.
+
+Checked: layout mock (CSS flexbox imitation of these styles, Chromium) at 320x640, 360x780, 393x852, 412x915, 800x1280 and 780x360 landscape with a 48 dp cutout: before, the timing bar was 134 to 182 px under the dock and the attribution was clipped at every phone width; after, 0 px overlap in portrait sizes. Also 326 unit tests, ESLint, tsc, Hermes bundle. **This is not a device or emulator test** (no Android SDK here).

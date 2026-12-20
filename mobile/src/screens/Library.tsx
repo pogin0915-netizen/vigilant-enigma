@@ -136,7 +136,7 @@ export function LibraryScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={{ paddingBottom: 170 }}>
+    <ScrollView contentContainerStyle={{ paddingBottom: space.xl }}>
       {header}
       {mode === "playlists" ? (
         <View style={{ flexDirection: "row", gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md }}>

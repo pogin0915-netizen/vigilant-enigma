@@ -12,7 +12,11 @@ export function Icon({ name, size = 22, color = colors.text }: { name: IconName;
   return <Ionicons name={name} size={size} color={color} />;
 }
 
-export function IconButton({ name, onPress, size = 24, color, label, active, disabled }: { name: IconName; onPress: () => void; size?: number; color?: string; label: string; active?: boolean; disabled?: boolean }) {
+/**
+ * `box` gives the button a fixed square touch target (dp) with no overlapping hit slop. Leave it unset for the original
+ * compact button used inside the mini-player and queue rows.
+ */
+export function IconButton({ name, onPress, size = 24, color, label, active, disabled, box }: { name: IconName; onPress: () => void; size?: number; color?: string; label: string; active?: boolean; disabled?: boolean; box?: number }) {
   return (
     <Pressable
       onPress={onPress}
@@ -20,8 +24,8 @@ export function IconButton({ name, onPress, size = 24, color, label, active, dis
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: active, disabled }}
-      hitSlop={8}
-      style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.6 }, disabled && { opacity: 0.35 }]}
+      hitSlop={box ? 0 : 8}
+      style={({ pressed }) => [styles.iconBtn, box ? { width: box, height: box, padding: 0, borderRadius: box / 2 } : null, pressed && { opacity: 0.6 }, disabled && { opacity: 0.35 }]}
     >
       <Icon name={name} size={size} color={color ?? (active ? colors.accent : colors.text)} />
     </Pressable>
@@ -57,16 +61,17 @@ export function Artwork({ seed, label, size, rounded = radius.md }: { seed: stri
   );
 }
 
-export function Chip({ label, active, onPress, disabled }: { label: string; active?: boolean; onPress?: () => void; disabled?: boolean }) {
+/** `compact` is a lighter label chip for read-only status (no press handler); tappable chips keep the full size. */
+export function Chip({ label, active, onPress, disabled, compact }: { label: string; active?: boolean; onPress?: () => void; disabled?: boolean; compact?: boolean }) {
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityState={{ selected: !!active, disabled: !!disabled }}
-      style={[styles.chip, active && { backgroundColor: colors.accentSoft, borderColor: colors.accent }, disabled && { opacity: 0.4 }]}
+      style={[styles.chip, compact && styles.chipCompact, active && { backgroundColor: colors.accentSoft, borderColor: colors.accent }, disabled && { opacity: 0.4 }]}
     >
-      <Text style={{ color: active ? colors.accent : colors.textDim, fontSize: 13, fontWeight: "600" }}>{label}</Text>
+      <Text style={{ color: active ? colors.accent : colors.textDim, fontSize: compact ? 11.5 : 13, fontWeight: "600" }}>{label}</Text>
     </Pressable>
   );
 }
@@ -168,5 +173,6 @@ const styles = themed(() => ({
   iconBtn: { padding: 6, alignItems: "center", justifyContent: "center" },
   glass: { overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  chipCompact: { paddingHorizontal: 10, paddingVertical: 3 },
   btn: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 11, borderRadius: radius.pill, alignSelf: "flex-start" },
 }));

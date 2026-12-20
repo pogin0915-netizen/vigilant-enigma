@@ -73,24 +73,31 @@ function Shell() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top }}>
-      <View style={{ flex: 1 }}>
-        <ErrorBoundary>
-          <Screen tab={nv.tab} />
-        </ErrorBoundary>
-      </View>
-      <View style={[styles.dock, { paddingBottom: insets.bottom }]}>
-        <MiniPlayer />
-        <Glass style={styles.tabs} intensity={50}>
-          {TABS.map((t) => {
-            const on = nv.tab === t.id;
-            return (
-              <Pressable key={t.id} onPress={() => nav.tab(t.id)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={t.label} style={styles.tab}>
-                <Icon name={on ? t.iconOn : t.icon} size={22} color={on ? colors.accent : colors.textDim} />
-                <Text style={{ fontSize: 10.5, color: on ? colors.accent : colors.textDim, marginTop: 2 }}>{t.label}</Text>
-              </Pressable>
-            );
-          })}
-        </Glass>
+      {/*
+        Screen and dock share one column. The dock is in the layout flow (not absolutely positioned), so the screen
+        area is exactly the space above it and nothing scrollable can end up underneath. Left/right insets keep both
+        clear of a display cutout in landscape; the dock adds the bottom (gesture / 3-button navigation) inset itself.
+      */}
+      <View style={{ flex: 1, paddingLeft: insets.left, paddingRight: insets.right }}>
+        <View style={{ flex: 1 }}>
+          <ErrorBoundary>
+            <Screen tab={nv.tab} />
+          </ErrorBoundary>
+        </View>
+        <View style={[styles.dock, { paddingBottom: insets.bottom }]}>
+          <MiniPlayer />
+          <Glass style={styles.tabs} intensity={50}>
+            {TABS.map((t) => {
+              const on = nv.tab === t.id;
+              return (
+                <Pressable key={t.id} onPress={() => nav.tab(t.id)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={t.label} style={styles.tab}>
+                  <Icon name={on ? t.iconOn : t.icon} size={22} color={on ? colors.accent : colors.textDim} />
+                  <Text style={{ fontSize: 10.5, color: on ? colors.accent : colors.textDim, marginTop: 2 }}>{t.label}</Text>
+                </Pressable>
+              );
+            })}
+          </Glass>
+        </View>
       </View>
       <PlayerSheet />
       {nv.fullscreen ? <FullscreenLyrics /> : null}
@@ -131,7 +138,8 @@ export default function App() {
 }
 
 const styles = themed(() => ({
-  dock: { position: "absolute", left: 0, right: 0, bottom: 0, gap: space.xs },
+  // One spacing unit (space.sm) between the mini-player, the tab bar and the screen edge.
+  dock: { gap: space.sm, paddingTop: space.xs },
   tabs: { flexDirection: "row", marginHorizontal: space.sm, marginBottom: space.sm, borderRadius: 22, paddingVertical: space.sm },
   tab: { flex: 1, alignItems: "center", paddingVertical: 2 },
   crash: { flex: 1, backgroundColor: colors.bg, alignItems: "center", justifyContent: "center", padding: space.xl, gap: space.lg },

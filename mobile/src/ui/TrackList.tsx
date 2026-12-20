@@ -42,7 +42,7 @@ export function TrackList({ tracks, header, empty }: { tracks: LibraryTrack[]; h
         keyExtractor={(t) => t.id}
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
-        contentContainerStyle={{ paddingBottom: 160 }}
+        contentContainerStyle={{ paddingBottom: space.xl }}
         renderItem={({ item, index }) => <TrackRow track={item} active={item.id === current} onPress={() => playTracks(tracks, index)} onMore={() => setMenu(item)} />}
         initialNumToRender={14}
         windowSize={9}
