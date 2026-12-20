@@ -4,6 +4,8 @@ import { DEFAULT_LYRICS_STYLE, DEFAULT_SYNC, sanitizeLyricsStyle, sanitizeSync, 
 import type { Composition } from "@sonora/core/composition/types";
 import { sanitizeComposition } from "@sonora/core/composition/serialize";
 import { sanitizeRecipe, type Recipe } from "@sonora/core/composition/generators";
+import { DEFAULT_MOTION, sanitizeMotion, type MotionSettings } from "@sonora/core/motion/depth";
+import { DEFAULT_THEME_ID, sanitizeTheme, type AppTheme } from "@sonora/core/theme/appTheme";
 import { createStore, persistStore } from "../util/store";
 
 export interface PerfSettings {
@@ -43,6 +45,7 @@ export interface SettingsState {
   perf: PerfSettings;
   lyricsStyle: LyricsStyle;
   sync: SyncSettings;
+  motion: MotionSettings;
   presets: Preset[];
   /** View used by the Lyrics tab. */
   lyricsView: "lines" | "constellation";
@@ -58,6 +61,9 @@ export interface SettingsState {
   /** Arrangements the user saved by name, usable on any song. */
   savedLayouts: Record<string, Composition>;
   /** Generative layout recipe applied to every song, or undefined. */
+  /** Id of the theme in use: a built-in id or a key of customThemes. */
+  themeId: string;
+  customThemes: Record<string, AppTheme>;
   recipe: Recipe | undefined;
   savedRecipes: Record<string, Recipe>;
 }
@@ -89,6 +95,7 @@ export const settingsStore = createStore<SettingsState>({
   perf: DEFAULT_PERF,
   lyricsStyle: DEFAULT_LYRICS_STYLE,
   sync: DEFAULT_SYNC,
+  motion: DEFAULT_MOTION,
   presets: [],
   lyricsView: "constellation",
   estimateWordTiming: true,
@@ -97,6 +104,8 @@ export const settingsStore = createStore<SettingsState>({
   timingOffsets: {},
   compositions: {},
   savedLayouts: {},
+  themeId: DEFAULT_THEME_ID,
+  customThemes: {},
   recipe: undefined,
   savedRecipes: {},
 });
@@ -107,6 +116,9 @@ export const settings = {
   },
   resetLyricsStyle() {
     settingsStore.set({ lyricsStyle: DEFAULT_LYRICS_STYLE });
+  },
+  setMotion(patch: Partial<MotionSettings>) {
+    settingsStore.set((s) => ({ motion: sanitizeMotion({ ...s.motion, ...patch }) }));
   },
   setSync(patch: Partial<SyncSettings>) {
     settingsStore.set((s) => ({ sync: sanitizeSync({ ...s.sync, ...patch }) }));
@@ -147,6 +159,18 @@ export const settings = {
       const { [trackId]: _c, ...rest } = s.compositions;
       const { [trackId]: _m, ...manual } = s.manualNodes;
       return { compositions: rest, manualNodes: manual };
+    });
+  },
+  setThemeId(id: string) {
+    settingsStore.set({ themeId: id });
+  },
+  saveTheme(theme: AppTheme) {
+    settingsStore.set((s) => ({ customThemes: { ...s.customThemes, [theme.id]: theme } }));
+  },
+  deleteTheme(id: string) {
+    settingsStore.set((s) => {
+      const { [id]: _t, ...rest } = s.customThemes;
+      return { customThemes: rest, themeId: s.themeId === id ? DEFAULT_THEME_ID : s.themeId };
     });
   },
   setRecipe(recipe: Recipe | undefined) {
@@ -199,6 +223,7 @@ export function validateSettings(raw: unknown): Partial<SettingsState> | undefin
   }
   if (r.lyricsStyle) out.lyricsStyle = sanitizeLyricsStyle(r.lyricsStyle);
   if (r.sync) out.sync = sanitizeSync(r.sync);
+  if (r.motion) out.motion = sanitizeMotion(r.motion);
   if (Array.isArray(r.presets)) out.presets = r.presets as Preset[];
   if (r.lyricsView === "lines" || r.lyricsView === "constellation") out.lyricsView = r.lyricsView;
   if (typeof r.estimateWordTiming === "boolean") out.estimateWordTiming = r.estimateWordTiming;
@@ -207,6 +232,15 @@ export function validateSettings(raw: unknown): Partial<SettingsState> | undefin
   if (r.timingOffsets && typeof r.timingOffsets === "object") out.timingOffsets = r.timingOffsets as SettingsState["timingOffsets"];
   if (r.compositions && typeof r.compositions === "object") out.compositions = sanitizeMap(r.compositions, sanitizeComposition);
   if (r.savedLayouts && typeof r.savedLayouts === "object") out.savedLayouts = sanitizeMap(r.savedLayouts, sanitizeComposition);
+  if (typeof r.themeId === "string") out.themeId = r.themeId;
+  if (r.customThemes && typeof r.customThemes === "object") {
+    const ct: Record<string, AppTheme> = {};
+    for (const [k, v] of Object.entries(r.customThemes).slice(0, 50)) {
+      const t = sanitizeTheme(v);
+      if (/^[a-z0-9][a-z0-9-]{0,39}$/.test(k)) ct[k] = { ...t, id: k };
+    }
+    out.customThemes = ct;
+  }
   if (r.recipe && typeof r.recipe === "object") out.recipe = sanitizeRecipe(r.recipe);
   if (r.savedRecipes && typeof r.savedRecipes === "object") out.savedRecipes = sanitizeMap(r.savedRecipes, sanitizeRecipe);
   return out;

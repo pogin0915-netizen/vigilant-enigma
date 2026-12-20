@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getPlayer, usePlayerState, usePosition } from "../platform/player";
 import { library, libraryStore } from "../state/library";
 import { nav, navStore } from "../state/nav";
-import { colors, radius, space, type } from "../theme";
+import { colors, radius, space, type, themed } from "../theme";
 import { formatTime } from "../util/format";
 import { useStore } from "../util/store";
 import { Artwork, Button, Glass, IconButton, Slider } from "../ui/kit";
@@ -214,7 +214,7 @@ function QueuePanel() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   mini: { flexDirection: "row", alignItems: "center", marginHorizontal: space.sm, borderRadius: radius.lg, paddingRight: space.sm },
   miniMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.md, padding: space.sm },
   miniProgress: { position: "absolute", left: 0, right: 0, bottom: 0, height: 2, backgroundColor: "rgba(255,255,255,0.08)" },
@@ -222,4 +222,4 @@ const styles = StyleSheet.create({
   playBtn: { width: 68, height: 68, borderRadius: 34, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
   queue: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "#0b0d13", padding: space.lg, paddingTop: 56 },
   qRow: { flexDirection: "row", alignItems: "center", paddingVertical: space.sm },
-});
+}));

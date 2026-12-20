@@ -12,6 +12,7 @@ import { colors, radius, space, type } from "../theme";
 import { useStore } from "../util/store";
 import { Button, Chip, Section } from "../ui/kit";
 import { LyricsAppearance } from "./LyricsAppearance";
+import { ThemeStudio } from "./ThemeStudio";
 import { ScanButton } from "./Home";
 
 const PROVIDERS: { id: ProviderId; name: string; status: string }[] = [
@@ -71,6 +72,10 @@ export function SettingsScreen() {
           />
           <Text style={type.tiny}>Lyrics are looked up on LRCLIB (lrclib.net).</Text>
         </View>
+      </Section>
+
+      <Section title="Themes">
+        <ThemeStudio />
       </Section>
 
       <Section title="Lyrics appearance and sync">

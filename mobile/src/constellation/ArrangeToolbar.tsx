@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { editor, editorStore, sceneBridge } from "../state/editor";
 import { settings, settingsStore } from "../state/settings";
-import { colors, radius, space, type } from "../theme";
+import { colors, radius, space, type, themed } from "../theme";
 import { useStore } from "../util/store";
 import { Button, Chip, Icon, type IconName } from "../ui/kit";
 import { RecipeBuilder } from "./RecipeBuilder";
@@ -208,7 +208,7 @@ function Tool({ icon, label, onPress, disabled, active }: { icon: IconName; labe
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   bar: { backgroundColor: "#0d0f16", paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.md, gap: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, maxHeight: "52%" },
   head: { flexDirection: "row", alignItems: "center", gap: space.sm },
   row: { gap: space.sm, paddingVertical: space.xs },
@@ -217,4 +217,4 @@ const styles = StyleSheet.create({
   toolOn: { borderColor: colors.accent },
   toolLabel: { color: colors.textDim, fontSize: 11 },
   input: { flex: 1, color: colors.text, backgroundColor: colors.surface, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, borderWidth: 1, borderColor: colors.border },
-});
+}));

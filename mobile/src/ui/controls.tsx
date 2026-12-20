@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { colors, radius, space, type } from "../theme";
+import { colors, radius, space, type, themed } from "../theme";
 import { Chip, Slider } from "./kit";
 
 /** A labelled row of mutually exclusive choices. */
@@ -66,8 +66,8 @@ export function ColorField({ label, value, swatches, onChange }: { label: string
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   swatch: { width: 30, height: 30, borderRadius: 15, borderWidth: 1, borderColor: "rgba(255,255,255,0.25)" },
   swatchOn: { borderWidth: 3, borderColor: "#ffffff" },
   hex: { minWidth: 88, color: colors.text, backgroundColor: colors.surface, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: 6, borderWidth: 1, borderColor: colors.border },
-});
+}));

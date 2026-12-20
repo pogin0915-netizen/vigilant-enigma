@@ -4,7 +4,7 @@ import { PROFILES } from "@sonora/core/perf/profiles";
 import React, { useRef, useSyncExternalStore } from "react";
 import { PanResponder, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from "react-native";
 import { settingsStore } from "../state/settings";
-import { colors, hueFor, radius, space, type } from "../theme";
+import { colors, hueFor, radius, space, type, themed } from "../theme";
 
 export type IconName = React.ComponentProps<typeof Ionicons>["name"];
 
@@ -164,9 +164,9 @@ export function Slider({ value, onChange, onCommit, label, height = 36 }: { valu
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   iconBtn: { padding: 6, alignItems: "center", justifyContent: "center" },
   glass: { overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   btn: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 11, borderRadius: radius.pill, alignSelf: "flex-start" },
-});
+}));

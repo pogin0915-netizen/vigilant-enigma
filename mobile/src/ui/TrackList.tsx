@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { FlatList, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { getPlayer, playTracks } from "../platform/player";
 import { library, libraryStore, type LibraryTrack } from "../state/library";
-import { colors, radius, space, type } from "../theme";
+import { colors, radius, space, type, themed } from "../theme";
 import { formatTime } from "../util/format";
 import { useStore } from "../util/store";
 import { Artwork, Button, Icon, IconButton } from "./kit";
@@ -115,9 +115,9 @@ function MenuItem({ icon, label, onPress }: { icon: React.ComponentProps<typeof 
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   row: { flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm },
   scrim: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.6)" },
   sheet: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: "#11131b", borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.xl, paddingBottom: space.xxl },
   menuItem: { flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: 12, paddingHorizontal: space.sm, borderRadius: radius.md },
-});
+}));

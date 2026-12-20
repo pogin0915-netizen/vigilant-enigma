@@ -11,7 +11,7 @@ import { useLyrics, type UseLyrics } from "../platform/lyrics";
 import { getPlayer, useActiveLine, usePlayerState, usePosition } from "../platform/player";
 import { nav } from "../state/nav";
 import { settings, settingsStore } from "../state/settings";
-import { colors, radius, space, type } from "../theme";
+import { colors, radius, space, type, themed } from "../theme";
 import { useStore } from "../util/store";
 import { Button, Chip, Empty, IconButton } from "../ui/kit";
 
@@ -300,7 +300,7 @@ function PasteLyrics({ visible, onClose, onSave }: { visible: boolean; onClose: 
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg, paddingVertical: space.sm, gap: 2 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   notice: { marginHorizontal: space.lg, marginBottom: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
@@ -314,4 +314,4 @@ const styles = StyleSheet.create({
   option: { padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, marginBottom: space.sm, gap: 2 },
   pasteWrap: { flex: 1, backgroundColor: colors.bg, padding: space.xl, paddingTop: 56 },
   pasteInput: { flex: 1, color: colors.text, backgroundColor: colors.surface, borderRadius: radius.md, padding: space.md, textAlignVertical: "top", borderWidth: 1, borderColor: colors.border },
-});
+}));

@@ -2,7 +2,7 @@ import { DEFAULT_RECIPE, RULES, exportRecipe, importRecipe, randomRecipe, saniti
 import React, { useState } from "react";
 import { Modal, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { settings, settingsStore } from "../state/settings";
-import { colors, radius, space, type } from "../theme";
+import { colors, radius, space, type, themed } from "../theme";
 import { useStore } from "../util/store";
 import { ChipRow, SliderRow } from "../ui/controls";
 import { Button, Chip, Icon } from "../ui/kit";
@@ -127,11 +127,11 @@ export function RecipeBuilder({ visible, onClose }: { visible: boolean; onClose:
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   top: { flex: 1 },
   sheet: { maxHeight: "58%", backgroundColor: "#0d0f16", borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingHorizontal: space.xl, paddingTop: space.lg },
   head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: space.sm },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   line: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md },
   input: { flex: 1, color: colors.text, backgroundColor: colors.surface, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, borderWidth: 1, borderColor: colors.border },
-});
+}));

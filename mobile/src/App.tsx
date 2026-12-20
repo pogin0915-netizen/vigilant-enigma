@@ -4,8 +4,10 @@ import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } fro
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { hydrateLibrary } from "./state/library";
 import { nav, navStore, type Tab } from "./state/nav";
-import { hydrateSettings } from "./state/settings";
-import { colors, space, type } from "./theme";
+import { hydrateSettings, settingsStore } from "./state/settings";
+import { isDarkTheme } from "@sonora/core/theme/appTheme";
+import { activeTheme, startThemeSync } from "./state/themes";
+import { colors, space, themed, type, useThemeVersion } from "./theme";
 import { useStore } from "./util/store";
 import { Glass, Icon, type IconName } from "./ui/kit";
 import { FullscreenLyrics } from "./screens/FullscreenLyrics";
@@ -96,17 +98,24 @@ function Shell() {
 
 export default function App() {
   const [ready, setReady] = useState(false);
+  const themeVersion = useThemeVersion();
   useEffect(() => {
     // Load saved library and settings before the first screen so nothing flashes empty.
-    void Promise.all([hydrateLibrary(), hydrateSettings()]).finally(() => setReady(true));
+    let stop: (() => void) | undefined;
+    void Promise.all([hydrateLibrary(), hydrateSettings()]).finally(() => {
+      stop = startThemeSync();
+      setReady(true);
+    });
+    return () => stop?.();
   }, []);
+  const dark = isDarkTheme(activeTheme(settingsStore.get()));
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="light" />
+      <StatusBar style={dark ? "light" : "dark"} />
       <ErrorBoundary>
         {ready ? (
-          <Shell />
+          <Shell key={themeVersion} />
         ) : (
           <View style={styles.crash}>
             <ActivityIndicator color={colors.accent} />
@@ -117,10 +126,10 @@ export default function App() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   dock: { position: "absolute", left: 0, right: 0, bottom: 0, gap: space.xs },
   tabs: { flexDirection: "row", marginHorizontal: space.sm, marginBottom: space.sm, borderRadius: 22, paddingVertical: space.sm },
   tab: { flex: 1, alignItems: "center", paddingVertical: 2 },
   crash: { flex: 1, backgroundColor: colors.bg, alignItems: "center", justifyContent: "center", padding: space.xl, gap: space.lg },
   retry: { backgroundColor: colors.accent, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 999 },
-});
+}));

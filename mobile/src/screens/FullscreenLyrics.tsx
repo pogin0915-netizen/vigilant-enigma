@@ -8,7 +8,7 @@ import { useLyrics } from "../platform/lyrics";
 import { getPlayer, usePlayerState } from "../platform/player";
 import { nav } from "../state/nav";
 import { settingsStore } from "../state/settings";
-import { colors, space, type } from "../theme";
+import { colors, space, type, themed } from "../theme";
 import { useStore } from "../util/store";
 import { IconButton } from "../ui/kit";
 
@@ -73,8 +73,8 @@ export function FullscreenLyrics() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   top: { position: "absolute", left: 0, right: 0, top: 0, flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg, backgroundColor: "rgba(7,8,12,0.45)" },
   bottom: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center", gap: space.md, paddingHorizontal: space.xl, paddingTop: space.md, backgroundColor: "rgba(7,8,12,0.45)" },
   caption: { color: colors.text, fontSize: 16, textAlign: "center" },
-});
+}));

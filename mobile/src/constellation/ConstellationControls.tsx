@@ -2,7 +2,7 @@ import { LAYOUT_KINDS, type ConnectionDensity, type LayoutKind } from "@sonora/c
 import React, { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { BUILT_IN_PRESETS, DEFAULT_CONSTELLATION, settings, settingsStore, type ConstellationSettings } from "../state/settings";
-import { colors, radius, space, type } from "../theme";
+import { colors, radius, space, type, themed } from "../theme";
 import { useStore } from "../util/store";
 import { Button, Chip, Slider } from "../ui/kit";
 
@@ -75,6 +75,18 @@ export function ConstellationControls({ visible, onClose, trackId, editing, onTo
             <Row label={`Settle time  ${(cs.pastFadeMs / 1000).toFixed(1)}s`}>
               <Slider label="Settle time" value={(cs.pastFadeMs - 200) / 1800} onChange={(v) => set({ pastFadeMs: Math.round((200 + v * 1800) / 100) * 100 })} />
             </Row>
+            <Row label={`Pop size when sung  ${st.motion.popSize.toFixed(1)}×`}>
+              <Slider label="Pop size" value={(st.motion.popSize - 1) / 2} onChange={(v) => settings.setMotion({ popSize: Math.round((1 + v * 2) * 10) / 10 })} />
+            </Row>
+            <Row label={`Floating specks  ${st.motion.particles}`}>
+              <Slider label="Floating specks" value={st.motion.particles / 60} onChange={(v) => settings.setMotion({ particles: Math.round(v * 60) })} />
+            </Row>
+            <Toggle label="Depth (3D-inspired: near words bigger, slow parallax sway)" value={st.motion.mode === "depth"} onChange={(v) => settings.setMotion({ mode: v ? "depth" : "flat" })} />
+            {st.motion.mode === "depth" ? (
+              <Row label={`Depth strength  ${Math.round(st.motion.intensity * 100)}%`}>
+                <Slider label="Depth strength" value={st.motion.intensity} onChange={(v) => settings.setMotion({ intensity: Math.round(v * 20) / 20 })} />
+              </Row>
+            ) : null}
             <Toggle label="Starfield" value={cs.starfield} onChange={(v) => set({ starfield: v })} />
             <Toggle label="Sparks around the active word" value={cs.particles} onChange={(v) => set({ particles: v })} />
             <Toggle label="Screen-edge glow (follows the lyrics)" value={cs.edgeGlow} onChange={(v) => set({ edgeGlow: v })} />
@@ -159,7 +171,7 @@ function Toggle({ label, value, onChange }: { label: string; value: boolean; onC
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   scrim: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.55)" },
   sheet: { position: "absolute", left: 0, right: 0, bottom: 0, maxHeight: "82%", backgroundColor: "#0d0f16", borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingHorizontal: space.xl, paddingTop: space.lg },
   head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: space.md },
@@ -167,4 +179,4 @@ const styles = StyleSheet.create({
   swatch: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: "transparent" },
   swatchOn: { borderColor: "#fff" },
   input: { flex: 1, color: colors.text, backgroundColor: colors.surface, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10, borderWidth: 1, borderColor: colors.border },
-});
+}));
