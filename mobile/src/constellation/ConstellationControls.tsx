@@ -75,6 +75,9 @@ export function ConstellationControls({ visible, onClose, trackId, editing, onTo
             <Row label={`Settle time  ${(cs.pastFadeMs / 1000).toFixed(1)}s`}>
               <Slider label="Settle time" value={(cs.pastFadeMs - 200) / 1800} onChange={(v) => set({ pastFadeMs: Math.round((200 + v * 1800) / 100) * 100 })} />
             </Row>
+            <Row label={`Word movement  ${st.motion.wobble === 0 ? "still" : `${Math.round(st.motion.wobble * 100)}%`}`}>
+              <Slider label="Word movement" value={st.motion.wobble} onChange={(v) => settings.setMotion({ wobble: Math.round(v * 20) / 20 })} />
+            </Row>
             <Row label={`Pop size when sung  ${st.motion.popSize.toFixed(1)}×`}>
               <Slider label="Pop size" value={(st.motion.popSize - 1) / 2} onChange={(v) => settings.setMotion({ popSize: Math.round((1 + v * 2) * 10) / 10 })} />
             </Row>
@@ -87,6 +90,12 @@ export function ConstellationControls({ visible, onClose, trackId, editing, onTo
                 <Slider label="Depth strength" value={st.motion.intensity} onChange={(v) => settings.setMotion({ intensity: Math.round(v * 20) / 20 })} />
               </Row>
             ) : null}
+            <Row label={`Edge glow reach  ${Math.round(cs.edgeReach * 100)}%`}>
+              <Slider label="Edge glow reach" value={(cs.edgeReach - 0.3) / 2.7} onChange={(v) => set({ edgeReach: Math.round((0.3 + v * 2.7) * 20) / 20 })} />
+            </Row>
+            <Row label={`Connection reach  ${cs.lineReach >= 1 ? "no limit" : `${Math.round(cs.lineReach * 100)}% of the screen`}`}>
+              <Slider label="Connection reach" value={(cs.lineReach - 0.15) / 0.85} onChange={(v) => set({ lineReach: Math.round((0.15 + v * 0.85) * 20) / 20 })} />
+            </Row>
             <Toggle label="Starfield" value={cs.starfield} onChange={(v) => set({ starfield: v })} />
             <Toggle label="Sparks around the active word" value={cs.particles} onChange={(v) => set({ particles: v })} />
             <Toggle label="Screen-edge glow (follows the lyrics)" value={cs.edgeGlow} onChange={(v) => set({ edgeGlow: v })} />

@@ -16,9 +16,11 @@ export interface MotionSettings {
   popSize: number;
   /** Ambient floating specks, 0..60. */
   particles: number;
+  /** How much words drift and tilt on their own, 0 (still) .. 1. */
+  wobble: number;
 }
 
-export const DEFAULT_MOTION: MotionSettings = { mode: "flat", intensity: 0.6, popSize: 3, particles: 0 };
+export const DEFAULT_MOTION: MotionSettings = { mode: "flat", intensity: 0.6, popSize: 3, particles: 0, wobble: 0.35 };
 
 const num = (v: unknown, lo: number, hi: number, d: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 
@@ -29,6 +31,7 @@ export function sanitizeMotion(raw: unknown): MotionSettings {
     intensity: num(r.intensity, 0, 1, DEFAULT_MOTION.intensity),
     popSize: num(r.popSize, 1, 3, DEFAULT_MOTION.popSize),
     particles: Math.round(num(r.particles, 0, 60, DEFAULT_MOTION.particles)),
+    wobble: num(r.wobble, 0, 1, DEFAULT_MOTION.wobble),
   };
 }
 
@@ -46,13 +49,16 @@ export interface DepthXform {
   scale: number;
   /** Multiplier for opacity. */
   alpha: number;
+  /** Extra tilt in degrees (from wobble). */
+  rot: number;
 }
 
 /**
  * Where a word of depth `z` is at time `tSec`. `speed` scales the sway (0 freezes it, e.g. for reduced motion);
  * the static size/brightness difference between near and far words stays.
  */
-export function depthTransform(z: number, tSec: number, m: MotionSettings, speed: number, out: DepthXform = { dx: 0, dy: 0, scale: 1, alpha: 1 }): DepthXform {
+export function depthTransform(z: number, tSec: number, m: MotionSettings, speed: number, out: DepthXform = { dx: 0, dy: 0, scale: 1, alpha: 1, rot: 0 }): DepthXform {
+  out.rot = 0;
   if (m.mode !== "depth" || m.intensity <= 0) {
     out.dx = 0;
     out.dy = 0;
@@ -108,4 +114,35 @@ export function sparkAt(i: number, ageMs: number, seed: number): { dx: number; d
   if (t < 0 || t > 1) return { dx: 0, dy: 0, a: 0 };
   const r = 1.4 + speed * t * 2.2;
   return { dx: Math.cos(ang) * r, dy: Math.sin(ang) * r, a: (1 - t) * (1 - t) };
+}
+
+// ---- wobble ---------------------------------------------------------------------------------------------
+
+/** Fixed random phases for one word's wobble. Compute once per word, then reuse every frame. */
+export interface WobblePhase {
+  px: number;
+  py: number;
+  pr: number;
+  fx: number;
+  fy: number;
+  fr: number;
+}
+
+export function wobblePhase(id: string, seed: number): WobblePhase {
+  const rng = mulberry32(hashSeed(`${seed}|wobble|${id}`));
+  const tau = Math.PI * 2;
+  return { px: rng() * tau, py: rng() * tau, pr: rng() * tau, fx: 0.7 + rng() * 0.7, fy: 0.6 + rng() * 0.7, fr: 0.5 + rng() * 0.6 };
+}
+
+/**
+ * Add a slow, smooth drift and tilt to `out`. Amount 0 or speed 0 adds nothing. The drift stays below about
+ * 1.2% of the safe area and the tilt below 4 degrees, so words never leave their neighbourhood.
+ */
+export function wobbleInto(out: DepthXform, ph: WobblePhase, tSec: number, amount: number, speed: number): DepthXform {
+  if (amount <= 0 || speed <= 0) return out;
+  const t = tSec * speed;
+  out.dx += (Math.sin(t * 0.9 * ph.fx + ph.px) * 0.007 + Math.sin(t * 0.37 + ph.py) * 0.005) * amount;
+  out.dy += (Math.cos(t * 0.8 * ph.fy + ph.py) * 0.006 + Math.sin(t * 0.29 + ph.px) * 0.004) * amount;
+  out.rot += Math.sin(t * 0.6 * ph.fr + ph.pr) * 4 * amount;
+  return out;
 }

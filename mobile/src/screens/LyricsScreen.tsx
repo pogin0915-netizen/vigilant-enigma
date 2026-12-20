@@ -1,6 +1,6 @@
 import { canUseConstellation, getCapabilities } from "@sonora/core/providers/capabilities";
 import type { Lyrics, SyncLevel } from "@sonora/core/lyrics/types";
-import { EASING_BEZIER, fontFamilyFor, lineVisual, type LyricsStyle } from "@sonora/core/lyrics/style";
+import { checkVersion, EASING_BEZIER, fontFamilyFor, lineVisual, offsetToSync, type LyricsStyle } from "@sonora/core/lyrics/style";
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Easing, FlatList, Modal, Pressable, Text, TextInput, View } from "react-native";
 import { ArrangeToolbar } from "../constellation/ArrangeToolbar";
@@ -31,6 +31,7 @@ export function LyricsScreen() {
   const [editing, setEditing] = useState(false);
   const [paste, setPaste] = useState(false);
   const [caption, setCaption] = useState("");
+  const [syncing, setSyncing] = useState(false);
 
   if (!track) return <Empty title="Nothing is playing" hint="Play a song to see its lyrics and constellation." />;
 
@@ -59,7 +60,8 @@ export function LyricsScreen() {
         <Notice tone="warn" text={getCapabilities(track.provider).notes[0] ?? "Constellation is unavailable for this source."} />
       ) : null}
 
-      <Status lyr={lyr} />
+      <Status lyr={lyr} trackDurationMs={track.durationMs} />
+      {syncing ? <Notice tone="info" text="Sync: listen, and the moment a line starts being sung, tap that line. The lyrics will shift to match. Tap Cancel to stop." /> : null}
 
       <View style={{ flex: 1 }}>
         {lyr.load.state === "loading" ? (
@@ -84,7 +86,20 @@ export function LyricsScreen() {
               </View>
             </View>
           ) : (
-            <LinesView lyrics={lyr.lyrics} timeline={lyr.timeline} />
+            <LinesView
+              lyrics={lyr.lyrics}
+              timeline={lyr.timeline}
+              onPick={
+                syncing
+                  ? (line) => {
+                      if (line.startMs === undefined) return;
+                      const heard = getPlayer().clock.getPositionMs();
+                      settings.setTimingOffset(track.id, offsetToSync(st.timingOffsets[track.id] ?? 0, line.startMs, heard));
+                      setSyncing(false);
+                    }
+                  : undefined
+              }
+            />
           )
         ) : lyr.load.state === "instrumental" ? (
           <Empty title="Instrumental" hint="This track has no lyrics." />
@@ -102,7 +117,7 @@ export function LyricsScreen() {
         ) : null}
       </View>
 
-      <TimingBar trackId={track.id} lyr={lyr} />
+      <TimingBar trackId={track.id} lyr={lyr} syncing={syncing} onSync={() => (syncing ? setSyncing(false) : (settings.set({ lyricsView: "lines" }), setSyncing(true)))} />
       <ConstellationControls visible={controls} onClose={() => setControls(false)} trackId={track.id} editing={editing} onToggleEditing={(v) => (v && editor.begin(track.id), setEditing(v))} />
       <PasteLyrics visible={paste} onClose={() => setPaste(false)} onSave={(t) => (lyr.setOwn(t), setPaste(false))} />
     </View>
@@ -118,10 +133,12 @@ function Notice({ text, tone }: { text: string; tone: "warn" | "info" }) {
 }
 
 /** Honest provenance: where the lyrics came from and how precisely they are timed. */
-function Status({ lyr }: { lyr: UseLyrics }) {
+function Status({ lyr, trackDurationMs }: { lyr: UseLyrics; trackDurationMs: number }) {
   const l = lyr.lyrics;
   if (!l) return null;
+  const v = l.syncLevel === "none" ? undefined : checkVersion(l.meta, trackDurationMs);
   return (
+    <View>
     <View style={styles.status}>
       <Chip label={LEVEL_LABEL[l.syncLevel]} active={l.syncLevel === "word" || l.syncLevel === "syllable"} />
       {l.estimated ? <Chip label="Word timing estimated" /> : null}
@@ -131,24 +148,44 @@ function Status({ lyr }: { lyr: UseLyrics }) {
         {lyr.load.state === "ready" && !lyr.load.manual && lyr.load.confidence < 1 ? ` · match ${(lyr.load.confidence * 100).toFixed(0)}%` : ""}
       </Text>
     </View>
+    {v?.state === "different" ? (
+      <Notice tone="warn" text={`These lyrics were timed for a recording ${Math.abs(Math.round(v.diffMs / 1000))} s ${v.diffMs > 0 ? "longer" : "shorter"} than your file (a different cut?), so lines may be early or late. Tap Sync below to fix it by ear.`} />
+    ) : null}
+    </View>
   );
 }
 
-function TimingBar({ trackId, lyr }: { trackId: string; lyr: UseLyrics }) {
+function TimingBar({ trackId, lyr, syncing, onSync }: { trackId: string; lyr: UseLyrics; syncing: boolean; onSync: () => void }) {
   const st = useStore(settingsStore);
   const offset = st.timingOffsets[trackId] ?? 0;
   const l = lyr.lyrics;
   if (!l || l.syncLevel === "none") return null;
-  const bump = (d: number) => settings.setTimingOffset(trackId, offset + d);
+  const bump = (d: number) => settings.setTimingOffset(trackId, Math.max(-15000, Math.min(15000, offset + d)));
+  const Step = ({ d, label }: { d: number; label: string }) => <Chip label={label} onPress={() => bump(d)} />;
   return (
-    <View style={styles.timing}>
-      <Text style={type.tiny}>YOUR TIMING</Text>
-      <IconButton name="remove-circle-outline" size={22} label="Lyrics 100 milliseconds earlier" onPress={() => bump(-100)} />
-      <Text style={[type.small, { minWidth: 64, textAlign: "center" }]}>{offset > 0 ? "+" : ""}{offset} ms</Text>
-      <IconButton name="add-circle-outline" size={22} label="Lyrics 100 milliseconds later" onPress={() => bump(100)} />
-      {offset !== 0 ? <Button label="Reset" kind="ghost" onPress={() => settings.setTimingOffset(trackId, 0)} /> : null}
-      <View style={{ flex: 1 }} />
-      {l.syncLevel === "line" ? <Chip label={st.estimateWordTiming ? "Estimating words" : "Estimate words"} active={st.estimateWordTiming} onPress={() => settings.set({ estimateWordTiming: !st.estimateWordTiming })} /> : null}
+    <View style={styles.timingBox}>
+      <View style={styles.timing}>
+        <Text style={type.tiny}>YOUR TIMING</Text>
+        <Text style={[type.small, { minWidth: 72, textAlign: "center" }]}>
+          {offset > 0 ? "+" : ""}
+          {offset} ms
+        </Text>
+        {offset !== 0 ? <Button label="Reset" kind="ghost" onPress={() => settings.setTimingOffset(trackId, 0)} /> : null}
+        <View style={{ flex: 1 }} />
+        <Chip label={syncing ? "Cancel" : "Sync by ear"} active={syncing} onPress={onSync} />
+        {l.syncLevel === "line" ? <Chip label={st.estimateWordTiming ? "Estimating words" : "Estimate words"} active={st.estimateWordTiming} onPress={() => settings.set({ estimateWordTiming: !st.estimateWordTiming })} /> : null}
+      </View>
+      <View style={styles.timing}>
+        <Text style={type.tiny}>EARLIER</Text>
+        <Step d={-1000} label="1 s" />
+        <Step d={-250} label="250" />
+        <Step d={-50} label="50" />
+        <View style={{ flex: 1 }} />
+        <Text style={type.tiny}>LATER</Text>
+        <Step d={50} label="50" />
+        <Step d={250} label="250" />
+        <Step d={1000} label="1 s" />
+      </View>
     </View>
   );
 }
@@ -198,7 +235,7 @@ function ActiveWords({ line, wordMap, st }: { line: Line; wordMap: WordTimes; st
  * One lyric line. Memoized: it re-renders only when its own state or the style changes. Moving between states
  * animates scale and opacity with the configured duration and easing (native driver, no JS work per frame).
  */
-const LineRow = memo(function LineRow({ item, state, wordMap, st }: { item: Line; state: "active" | "past" | "upcoming"; wordMap: WordTimes; st: LyricsStyle }) {
+const LineRow = memo(function LineRow({ item, state, wordMap, st, onPick }: { item: Line; state: "active" | "past" | "upcoming"; wordMap: WordTimes; st: LyricsStyle; onPick?: ((line: Line) => void) | undefined }) {
   const target = lineVisual(state, st);
   const scale = useRef(new Animated.Value(target.scale)).current;
   const opacity = useRef(new Animated.Value(target.opacity)).current;
@@ -212,7 +249,7 @@ const LineRow = memo(function LineRow({ item, state, wordMap, st }: { item: Line
   const perWord = state === "active" && item.words.some((w) => w.timing !== "none");
   const origin = st.align === "left" ? "left center" : st.align === "right" ? "right center" : "center";
   return (
-    <Pressable disabled={!seekable} onPress={() => item.startMs !== undefined && getPlayer().seek(item.startMs)} accessibilityRole="button" accessibilityLabel={`Lyric line: ${item.text}`}>
+    <Pressable disabled={!seekable} onPress={() => (onPick ? onPick(item) : item.startMs !== undefined && getPlayer().seek(item.startMs))} accessibilityRole="button" accessibilityLabel={onPick ? `Sync here: ${item.text}` : `Lyric line: ${item.text}`}>
       <Animated.View style={{ opacity, transform: [{ scale }], transformOrigin: origin, marginBottom: space.lg }}>
         <Text style={[textStyleFor(st), { color: target.color }]}>{perWord ? <ActiveWords line={item} wordMap={wordMap} st={st} /> : st.wordSpacing > 0 ? item.text.replace(/ /g, gapFor(st)) : item.text}</Text>
       </Animated.View>
@@ -220,7 +257,7 @@ const LineRow = memo(function LineRow({ item, state, wordMap, st }: { item: Line
   );
 });
 
-function LinesView({ lyrics, timeline }: { lyrics: Lyrics; timeline: Timeline }) {
+function LinesView({ lyrics, timeline, onPick }: { lyrics: Lyrics; timeline: Timeline; onPick?: ((line: Line) => void) | undefined }) {
   const active = useActiveLine(timeline, 100);
   const st = useStore(settingsStore).lyricsStyle;
   const ref = useRef<FlatList<Line>>(null);
@@ -239,7 +276,7 @@ function LinesView({ lyrics, timeline }: { lyrics: Lyrics; timeline: Timeline })
       ref={ref}
       style={{ backgroundColor: st.background }}
       data={lines}
-      extraData={`${active}|${JSON.stringify(st)}`}
+      extraData={`${active}|${onPick ? 1 : 0}|${JSON.stringify(st)}`}
       keyExtractor={(l) => l.id}
       initialNumToRender={14}
       windowSize={9}
@@ -247,7 +284,7 @@ function LinesView({ lyrics, timeline }: { lyrics: Lyrics; timeline: Timeline })
       removeClippedSubviews
       contentContainerStyle={{ padding: space.xl, paddingBottom: 200 }}
       onScrollToIndexFailed={(info) => ref.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: st.scrollMs > 0 })}
-      renderItem={({ item }) => <LineRow item={item} wordMap={wordMap} st={st} state={timeline.isTimed && item.index === active ? "active" : timeline.isTimed && item.index < active ? "past" : "upcoming"} />}
+      renderItem={({ item }) => <LineRow item={item} wordMap={wordMap} st={st} onPick={onPick} state={timeline.isTimed && item.index === active ? "active" : timeline.isTimed && item.index < active ? "past" : "upcoming"} />}
     />
   );
 }
@@ -306,6 +343,7 @@ const styles = themed(() => ({
   notice: { marginHorizontal: space.lg, marginBottom: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   status: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm },
   timing: { flexDirection: "row", alignItems: "center", gap: space.xs, paddingHorizontal: space.lg, paddingVertical: space.xs },
+  timingBox: { paddingBottom: space.xs },
   caption: { position: "absolute", left: space.xl, right: space.xl, bottom: space.lg, alignItems: "center", opacity: 0 },
   captionText: { color: colors.text, fontSize: 16, textAlign: "center", textShadowColor: "#000", textShadowRadius: 8 },
   line: { fontSize: 24, lineHeight: 34, fontWeight: "700", color: colors.textFaint, marginBottom: space.lg },

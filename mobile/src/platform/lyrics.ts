@@ -11,6 +11,7 @@ import type { Lyrics } from "@sonora/core/lyrics/types";
 import type { Track } from "@sonora/core/providers/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { debugLog } from "./diag";
+import { connectionValue } from "../state/connections";
 import { settingsStore } from "../state/settings";
 import { useStore } from "../util/store";
 
@@ -80,7 +81,7 @@ function fetchWithTimeout(url: string, init?: { headers?: Record<string, string>
 }
 
 const store = new AsyncLyricsStore();
-export const lyricsService = new LyricsService([new LrclibProvider(fetchWithTimeout)], store);
+export const lyricsService = new LyricsService([new LrclibProvider(fetchWithTimeout, undefined, () => connectionValue("lrclib-url"))], store);
 export const lyricsCacheInfo = () => store.info();
 
 export function queryFor(t: Track): TrackQuery {

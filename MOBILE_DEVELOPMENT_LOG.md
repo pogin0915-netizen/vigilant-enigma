@@ -83,3 +83,12 @@ Verified: 205/205 core tests, root and mobile `tsc`, Android bundle. **Not verif
 - Blocked items were not faked; see `MOBILE_OVERHAUL_PROGRESS.md`.
 
 Verified: 311/311 unit tests, ESLint, root and mobile `tsc`, Hermes bundle. **Not verified: anything on a device.**
+
+## Follow-up: keys screen, wobble, reach, lyric timing
+
+- Settings, "API keys and links": enter a custom LRCLIB-compatible server address (used for lyrics lookups) and client IDs / a YouTube key. Values go to secure storage only. Spotify, SoundCloud and YouTube fields are stored but unused because those integrations are not built; the screen says so. No client-secret field exists on purpose.
+- Word movement: slow per-word drift and tilt (`wobbleInto`, bounded to about 1.2% of the safe area and 4 degrees), default 35%, zero under reduced motion or animation speed 0.
+- Edge glow reach (30% to 300%) and connection reach (limit on line length). "Beam" was interpreted as these two; tell me if you meant something else.
+- Lyric timing: lyrics now remember the length of the recording they were timed for and warn when it differs from the file by more than 2.5 s (different cut); "Sync by ear" (tap the line you hear now); finer nudge steps (50 ms to 1 s); Bluetooth presets for the global offset; estimated word timing no longer stretches a short line across a long gap.
+- Honest limit: these tools fix a constant shift. Lyrics whose timing drifts through the song (different tempo or edit in the middle) cannot be fixed by one offset.
+Verified: 326 unit tests, ESLint, tsc. Not verified on a device.

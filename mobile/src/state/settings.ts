@@ -32,6 +32,10 @@ export interface ConstellationSettings {
   edgeGlow: boolean;
   /** Time a sung word takes to shrink from big to its small resting size, ms. */
   pastFadeMs: number;
+  /** How far the screen-edge glow reaches into the screen, as a multiple of the normal width (0.3..3). */
+  edgeReach: number;
+  /** How far a connection line may reach, as a share of the screen diagonal (0.15..1; 1 = no limit). */
+  lineReach: number;
 }
 
 export interface Preset {
@@ -81,6 +85,8 @@ export const DEFAULT_CONSTELLATION: ConstellationSettings = {
   particles: false,
   edgeGlow: true,
   pastFadeMs: 700,
+  edgeReach: 1,
+  lineReach: 1,
 };
 
 export const BUILT_IN_PRESETS: Preset[] = [

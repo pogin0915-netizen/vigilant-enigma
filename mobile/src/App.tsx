@@ -3,6 +3,7 @@ import React, { Component, useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, BackHandler, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { debugLog } from "./platform/diag";
+import { hydrateConnections } from "./state/connections";
 import { hydrateLibrary } from "./state/library";
 import { nav, navStore, type Tab } from "./state/nav";
 import { hydrateSettings, settingsStore } from "./state/settings";
@@ -103,7 +104,7 @@ export default function App() {
   useEffect(() => {
     // Load saved library and settings before the first screen so nothing flashes empty.
     let stop: (() => void) | undefined;
-    void Promise.all([hydrateLibrary(), hydrateSettings()]).finally(() => {
+    void Promise.all([hydrateLibrary(), hydrateSettings(), hydrateConnections()]).finally(() => {
       debugLog.setMinLevel(settingsStore.get().verboseLogs ? "debug" : "info");
       debugLog.info("app", "started");
       stop = startThemeSync();

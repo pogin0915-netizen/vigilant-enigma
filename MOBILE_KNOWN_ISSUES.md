@@ -54,3 +54,6 @@
 - Settings import accepts only exported Sonora settings and ignores everything else; large arrangement libraries can make the export long.
 - Blocked: audio visualizer, EQ/crossfade/ReplayGain, playback speed, home-screen widgets, display refresh-rate request, tag/artwork reading (see `MOBILE_OVERHAUL_PROGRESS.md`).
 - Lint is syntax-level (typescript-eslint recommended); it does not run in the APK workflow.
+
+- Keys screen: entered values are not tested against Spotify, SoundCloud or YouTube because nothing uses them yet. Only the lyrics server address is used (and has a Test button).
+- Lyric timing: warnings only appear for lyrics fetched after this build (older saved lyrics do not know their recording length; use Refresh).

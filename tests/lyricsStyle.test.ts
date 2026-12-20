@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { estimateWordTiming } from "../src/core/lyrics/estimate";
 import { applyCorrections } from "../src/core/lyrics/corrections";
 import { parseLyricsText } from "../src/core/lyrics/parse";
-import { anticipationTimings, DEFAULT_LYRICS_STYLE, DEFAULT_SYNC, EASINGS, effectiveOffsetMs, ease, fontFamilyFor, lineVisual, sanitizeLyricsStyle, sanitizeSync } from "../src/core/lyrics/style";
+import { anticipationTimings, checkVersion, DURATION_META_KEY, LATENCY_PRESETS, offsetToSync, DEFAULT_LYRICS_STYLE, DEFAULT_SYNC, EASINGS, effectiveOffsetMs, ease, fontFamilyFor, lineVisual, sanitizeLyricsStyle, sanitizeSync } from "../src/core/lyrics/style";
 import { LyricsTimeline } from "../src/core/lyrics/timeline";
 import { DEFAULT_REVEAL, revealNode } from "../src/core/constellation/reveal";
 
@@ -85,8 +85,8 @@ describe("sync settings", () => {
   it("a longer anticipation shows a word's dot earlier, and 0 never shows it before the word starts", () => {
     const l = estimateWordTiming(parseLyricsText("[00:00.00]one two three four\n[00:08.00]five six", { source: { provider: "t" } }), { trackDurationMs: 16_000 });
     const w = new LyricsTimeline(l).words[2]!;
-    const early = revealNode(w, 1500, w.startMs - 300, { ...DEFAULT_REVEAL, ...anticipationTimings(800) });
-    const none = revealNode(w, 1500, w.startMs - 300, { ...DEFAULT_REVEAL, ...anticipationTimings(0) });
+    const early = revealNode(w, w.startMs - 1000, w.startMs - 300, { ...DEFAULT_REVEAL, ...anticipationTimings(800) });
+    const none = revealNode(w, w.startMs - 1000, w.startMs - 300, { ...DEFAULT_REVEAL, ...anticipationTimings(0) });
     expect(early.visible).toBe(true);
     expect(none.visible).toBe(false);
   });
@@ -116,5 +116,29 @@ describe("synchronization is a pure function of position (seek / pause / resume 
     const other = new LyricsTimeline(estimateWordTiming(parseLyricsText("[00:00.50]one", { source: { provider: "t" } }), { trackDurationMs: 3000 }));
     expect(other.activeLineIndex(600)).toBe(0);
     expect(tl.activeLineIndex(600)).toBe(-1);
+  });
+});
+
+describe("version check and quick sync", () => {
+  it("compares the recording length the lyrics were timed for with the file", () => {
+    expect(checkVersion({ [DURATION_META_KEY]: "200000" }, 201_000)).toEqual({ state: "ok", diffMs: -1000 });
+    expect(checkVersion({ [DURATION_META_KEY]: "230000" }, 200_000)).toEqual({ state: "different", diffMs: 30_000 });
+    expect(checkVersion({ [DURATION_META_KEY]: "190000" }, 200_000).state).toBe("different");
+    expect(checkVersion({}, 200_000).state).toBe("unknown");
+    expect(checkVersion({ [DURATION_META_KEY]: "abc" }, 200_000).state).toBe("unknown");
+    expect(checkVersion({ [DURATION_META_KEY]: "200000" }, 0).state).toBe("unknown");
+  });
+  it("computes the offset that makes a tapped line start when it was heard", () => {
+    // line is shown at 30 s but you hear it at 31.2 s: lyrics must move 1.2 s later
+    expect(offsetToSync(0, 30_000, 31_200)).toBe(1200);
+    // already had +500: line shown at 30.5 s (offset included), heard at 30.1 s -> back to +100
+    expect(offsetToSync(500, 30_500, 30_100)).toBe(100);
+    expect(offsetToSync(0, 0, 999_999)).toBe(15_000);
+    expect(offsetToSync(0, 999_999, 0)).toBe(-15_000);
+  });
+  it("has latency presets in ascending order starting at 0", () => {
+    expect(LATENCY_PRESETS[0]?.offsetMs).toBe(0);
+    const v = LATENCY_PRESETS.map((p) => p.offsetMs);
+    expect([...v].sort((a, b) => a - b)).toEqual(v);
   });
 });

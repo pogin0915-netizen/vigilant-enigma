@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MOTION, depthOf, depthTransform, sanitizeMotion, sparkAt, speckAt } from "../src/core/motion/depth";
+import { DEFAULT_MOTION, depthOf, depthTransform, sanitizeMotion, sparkAt, speckAt, wobbleInto, wobblePhase } from "../src/core/motion/depth";
 
 const on = { ...DEFAULT_MOTION, mode: "depth" as const, intensity: 1 };
 
@@ -7,7 +7,7 @@ describe("motion settings", () => {
   it("clamps and repairs", () => {
     expect(sanitizeMotion(undefined)).toEqual(DEFAULT_MOTION);
     const m = sanitizeMotion({ mode: "x", intensity: 9, popSize: -3, particles: 1e9 });
-    expect(m).toEqual({ mode: "flat", intensity: 1, popSize: 1, particles: 60 });
+    expect(m).toEqual({ mode: "flat", intensity: 1, popSize: 1, particles: 60, wobble: 0.35 });
     expect(sanitizeMotion({ mode: "depth", intensity: NaN }).intensity).toBe(DEFAULT_MOTION.intensity);
   });
 });
@@ -23,8 +23,8 @@ describe("depth", () => {
     expect(depthOf("a", 1)).not.toBe(depthOf("a", 2));
   });
   it("flat mode and zero intensity change nothing", () => {
-    expect(depthTransform(1, 3, DEFAULT_MOTION, 1)).toEqual({ dx: 0, dy: 0, scale: 1, alpha: 1 });
-    expect(depthTransform(1, 3, { ...on, intensity: 0 }, 1)).toEqual({ dx: 0, dy: 0, scale: 1, alpha: 1 });
+    expect(depthTransform(1, 3, DEFAULT_MOTION, 1)).toEqual({ dx: 0, dy: 0, scale: 1, alpha: 1, rot: 0 });
+    expect(depthTransform(1, 3, { ...on, intensity: 0 }, 1)).toEqual({ dx: 0, dy: 0, scale: 1, alpha: 1, rot: 0 });
   });
   it("near words are bigger and brighter than far words", () => {
     const near = depthTransform(1, 0, on, 1);
@@ -80,5 +80,41 @@ describe("specks and sparks", () => {
     expect(s1.a).toBeLessThan(s0.a);
     expect(sparkAt(0, 5000, 1).a).toBe(0);
     expect(sparkAt(0, -5, 1).a).toBe(0);
+  });
+});
+
+describe("wobble", () => {
+  const fresh = () => ({ dx: 0, dy: 0, scale: 1, alpha: 1, rot: 0 });
+  const ph = wobblePhase("w1", 5);
+  it("does nothing at amount 0 or speed 0", () => {
+    expect(wobbleInto(fresh(), ph, 12, 0, 1)).toEqual(fresh());
+    expect(wobbleInto(fresh(), ph, 12, 1, 0)).toEqual(fresh());
+  });
+  it("is deterministic, smooth, and bounded", () => {
+    expect(wobbleInto(fresh(), ph, 7.7, 1, 1)).toEqual(wobbleInto(fresh(), ph, 7.7, 1, 1));
+    let maxStep = 0;
+    let prev = wobbleInto(fresh(), ph, 0, 1, 1);
+    for (let t = 0.05; t < 120; t += 0.05) {
+      const w = wobbleInto(fresh(), ph, t, 1, 1);
+      expect(Math.abs(w.dx)).toBeLessThanOrEqual(0.012 + 1e-9);
+      expect(Math.abs(w.dy)).toBeLessThanOrEqual(0.01 + 1e-9);
+      expect(Math.abs(w.rot)).toBeLessThanOrEqual(4 + 1e-9);
+      maxStep = Math.max(maxStep, Math.abs(w.dx - prev.dx), Math.abs(w.rot - prev.rot));
+      prev = w;
+    }
+    expect(maxStep).toBeLessThan(0.3);
+  });
+  it("gives each word its own motion and scales with amount", () => {
+    const other = wobblePhase("w2", 5);
+    expect(wobbleInto(fresh(), ph, 3, 1, 1)).not.toEqual(wobbleInto(fresh(), other, 3, 1, 1));
+    const full = wobbleInto(fresh(), ph, 3, 1, 1);
+    const half = wobbleInto(fresh(), ph, 3, 0.5, 1);
+    expect(half.rot).toBeCloseTo(full.rot / 2, 9);
+  });
+  it("adds to an existing depth shift instead of replacing it", () => {
+    const base = { dx: 0.05, dy: 0, scale: 1, alpha: 1, rot: 1 };
+    const w = wobbleInto({ ...base }, ph, 3, 1, 1);
+    expect(w.dx).not.toBe(0.05);
+    expect(w.scale).toBe(1);
   });
 });

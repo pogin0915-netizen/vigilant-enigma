@@ -177,3 +177,48 @@ export function lineVisual(state: LineState, style: LyricsStyle): { scale: numbe
   if (state === "past") return { scale: 1, opacity: style.inactiveOpacity, color: style.pastColor };
   return { scale: 1, opacity: style.inactiveOpacity, color: style.inactiveColor };
 }
+
+// ---- timing trust ---------------------------------------------------------------------------------------
+
+/** Key in `Lyrics.meta` holding the length (ms) of the recording the lyrics were timed against. */
+export const DURATION_META_KEY = "sonora:durationMs";
+
+export interface VersionCheck {
+  /** "ok" when the lengths agree, "unknown" when the lyrics do not say what they were timed for. */
+  state: "ok" | "different" | "unknown";
+  /** lyrics length minus file length, ms. Positive: the lyrics were timed for a LONGER recording. */
+  diffMs: number;
+}
+
+/** Tolerance for rounding and for files whose reported length is slightly off. */
+export const VERSION_TOLERANCE_MS = 2500;
+
+/**
+ * Do the lyrics belong to a recording of this length? Different cuts (radio edit, extended, live) often have
+ * the same words with a different intro, so every line is early or late by about the same amount.
+ */
+export function checkVersion(meta: Readonly<Record<string, string>>, trackDurationMs: number): VersionCheck {
+  const raw = meta[DURATION_META_KEY];
+  const lyricsMs = raw === undefined ? NaN : Number(raw);
+  if (!Number.isFinite(lyricsMs) || lyricsMs <= 0 || !(trackDurationMs > 0)) return { state: "unknown", diffMs: 0 };
+  const diffMs = Math.round(lyricsMs - trackDurationMs);
+  return { state: Math.abs(diffMs) > VERSION_TOLERANCE_MS ? "different" : "ok", diffMs };
+}
+
+export const MAX_TRACK_OFFSET_MS = 15000;
+
+/**
+ * Offset to store so that a line which starts at `lineStartMs` (as currently shown, offset already applied)
+ * starts at `heardAtMs` instead. `current` is the per-song offset now. Result is clamped.
+ */
+export function offsetToSync(current: number, lineStartMs: number, heardAtMs: number): number {
+  const next = current + (heardAtMs - lineStartMs);
+  return Math.round(Math.max(-MAX_TRACK_OFFSET_MS, Math.min(MAX_TRACK_OFFSET_MS, next)));
+}
+
+/** Typical delays between "the app says this position" and "the sound reaches your ears". Starting points only. */
+export const LATENCY_PRESETS: readonly { id: string; label: string; offsetMs: number }[] = [
+  { id: "wired", label: "Speaker or wired", offsetMs: 0 },
+  { id: "bt", label: "Bluetooth", offsetMs: 200 },
+  { id: "bt-slow", label: "Bluetooth (slow)", offsetMs: 350 },
+];

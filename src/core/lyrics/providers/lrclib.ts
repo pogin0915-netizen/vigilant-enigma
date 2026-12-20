@@ -36,6 +36,7 @@ interface LrclibRecord {
 }
 
 const BASE = "https://lrclib.net/api";
+import { DURATION_META_KEY } from "../style";
 
 export function toCandidate(r: LrclibRecord): LyricsCandidate | undefined {
   if (typeof r.id !== "number" || !r.trackName || !r.artistName) return undefined;
@@ -48,6 +49,8 @@ export function toCandidate(r: LrclibRecord): LyricsCandidate | undefined {
   let lyrics: Lyrics | null = null;
   if (r.syncedLyrics && r.syncedLyrics.trim() !== "") lyrics = parseLrc(r.syncedLyrics, { source });
   else if (r.plainLyrics && r.plainLyrics.trim() !== "") lyrics = parsePlain(r.plainLyrics, { source });
+  // Remember how long the track the lyrics were timed against is, so the app can warn about a different cut.
+  if (lyrics && typeof r.duration === "number" && r.duration > 0) lyrics = { ...lyrics, meta: { ...lyrics.meta, [DURATION_META_KEY]: String(Math.round(r.duration * 1000)) } };
   const cand: LyricsCandidate = {
     provider: "LRCLIB",
     providerId: String(r.id),
@@ -70,7 +73,13 @@ export class LrclibProvider implements LyricsProvider {
   constructor(
     private readonly fetchFn: FetchLike,
     private readonly userAgent = "Sonora (https://github.com/sonora-app)",
+    /** Address of an LRCLIB-compatible server chosen by the user; undefined means the public one. */
+    private readonly customBase: () => string | undefined = () => undefined,
   ) {}
+
+  private base(): string {
+    return this.customBase() || BASE;
+  }
 
   async search(query: TrackQuery, signal?: AbortSignal): Promise<LyricsCandidate[]> {
     const headers = { "Lrclib-Client": this.userAgent };
@@ -84,7 +93,7 @@ export class LrclibProvider implements LyricsProvider {
         duration: String(Math.round(query.durationMs / 1000)),
       });
       if (query.album) p.set("album_name", query.album);
-      const res = await this.fetchFn(`${BASE}/get?${p}`, { headers, signal });
+      const res = await this.fetchFn(`${this.base()}/get?${p}`, { headers, signal });
       if (res.ok) {
         const c = toCandidate((await res.json()) as LrclibRecord);
         if (c) out.set(c.providerId, c);
@@ -94,7 +103,7 @@ export class LrclibProvider implements LyricsProvider {
     };
     const search = async (): Promise<void> => {
       const sp = new URLSearchParams({ track_name: query.title, artist_name: query.artist });
-      const res = await this.fetchFn(`${BASE}/search?${sp}`, { headers, signal });
+      const res = await this.fetchFn(`${this.base()}/search?${sp}`, { headers, signal });
       if (!res.ok) throw new Error(`LRCLIB responded ${res.status}`);
       const body = (await res.json()) as unknown;
       if (Array.isArray(body)) {

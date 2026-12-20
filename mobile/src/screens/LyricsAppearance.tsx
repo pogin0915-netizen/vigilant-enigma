@@ -1,4 +1,4 @@
-import { ALIGNS, EASINGS, FONT_FAMILIES, FONT_WEIGHTS, fontFamilyFor, HIGHLIGHTS } from "@sonora/core/lyrics/style";
+import { ALIGNS, EASINGS, FONT_FAMILIES, FONT_WEIGHTS, fontFamilyFor, HIGHLIGHTS, LATENCY_PRESETS } from "@sonora/core/lyrics/style";
 import React from "react";
 import { Text, View } from "react-native";
 import { settings, settingsStore } from "../state/settings";
@@ -48,7 +48,9 @@ export function LyricsAppearance() {
       <Button label="Reset lyrics appearance" kind="ghost" onPress={() => settings.resetLyricsStyle()} />
 
       <Text style={[type.body, { marginTop: space.sm }]}>Synchronization</Text>
-      <SliderRow label="Global timing offset" value={sync.globalOffsetMs} min={-1500} max={1500} step={25} onChange={(globalOffsetMs) => settings.setSync({ globalOffsetMs })} format={(v) => `${v > 0 ? "+" : ""}${v} ms`} />
+      <ChipRow label="How are you listening? (a starting point for the offset)" options={LATENCY_PRESETS.map((p) => ({ id: p.id, label: p.label }))} value={LATENCY_PRESETS.find((p) => p.offsetMs === sync.globalOffsetMs)?.id ?? ""} onChange={(id) => settings.setSync({ globalOffsetMs: LATENCY_PRESETS.find((p) => p.id === id)?.offsetMs ?? 0 })} />
+      <Text style={type.tiny}>Bluetooth headphones play the sound a little after the app's position, so lyrics look early. These are typical values; fine-tune by ear.</Text>
+      <SliderRow label="Global timing offset" value={sync.globalOffsetMs} min={-3000} max={3000} step={25} onChange={(globalOffsetMs) => settings.setSync({ globalOffsetMs })} format={(v) => `${v > 0 ? "+" : ""}${v} ms`} />
       <Text style={type.tiny}>Added to every song, on top of each song's own timing buttons. Negative shows lyrics earlier. Useful for Bluetooth headphones that delay the sound.</Text>
       <SliderRow label="Constellation anticipation" value={sync.anticipationMs} min={0} max={1000} step={25} onChange={(anticipationMs) => settings.setSync({ anticipationMs })} format={(v) => `${v} ms`} />
       <Text style={type.tiny}>How long before a word is sung its dot and line start to appear. 0 shows each word exactly when it is sung. Word timing is real only when the lyrics provide it; otherwise it is estimated and labelled so.</Text>

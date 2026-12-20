@@ -3,7 +3,7 @@ import { labelOffset, starRadius } from "@sonora/core/constellation/growth";
 import { layoutScene, toNormalized, type LayoutInput } from "@sonora/core/constellation/layout";
 import { generate } from "@sonora/core/composition/generators";
 import { applyLinks, clampView, expandSelection, getXform, guidesFor, link as linkNodes, moveBy, panBy, pinnedPositions, snapPoint, zoomAt } from "@sonora/core/composition/ops";
-import { depthOf, depthTransform, sparkAt, speckAt, type DepthXform } from "@sonora/core/motion/depth";
+import { depthOf, depthTransform, sparkAt, speckAt, wobbleInto, wobblePhase, type DepthXform, type WobblePhase } from "@sonora/core/motion/depth";
 import type { Pos, PosMap, ViewState } from "@sonora/core/composition/types";
 import { hashSeed, mulberry32 } from "@sonora/core/constellation/rng";
 import { DEFAULT_REVEAL, onsetEnergy, pickScene, revealEdge, revealNode, sceneTimes, type RevealNode, type RevealStyle } from "@sonora/core/constellation/reveal";
@@ -127,6 +127,7 @@ interface NodeInfo {
   grouped: boolean;
   /** Depth for the 3D-inspired mode, -1 far .. 1 near. */
   z: number;
+  wb: WobblePhase;
 }
 
 /** A connection with its geometry already resolved (oriented earlier -> later, shortened by the star radii). */
@@ -215,8 +216,8 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
   const perf = st.perf;
   const spec = PROFILES[perf.profile];
   const layoutKey = useMemo(
-    () => `${cs.layout}|${cs.fontScale}|${density}|${size.w}x${size.h}|${compKey}|${recipeKey}|${safeEff.top}|${safeEff.bottom}|${safeEff.left}|${safeEff.right}`,
-    [cs.layout, cs.fontScale, density, size.w, size.h, compKey, recipeKey, safeEff.top, safeEff.bottom, safeEff.left, safeEff.right],
+    () => `${cs.layout}|${cs.fontScale}|${cs.lineReach}|${density}|${size.w}x${size.h}|${compKey}|${recipeKey}|${safeEff.top}|${safeEff.bottom}|${safeEff.left}|${safeEff.right}`,
+    [cs.layout, cs.fontScale, cs.lineReach, density, size.w, size.h, compKey, recipeKey, safeEff.top, safeEff.bottom, safeEff.left, safeEff.right],
   );
 
   // Everything the frame loop reads that changes without restarting the loop. `version` counts renders,
@@ -365,7 +366,7 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
         const fs = baseFs * xf.scale;
         const word = wordMap.get(n.id);
         // the star stays where the layout put it; a bigger or smaller word grows around it
-        const info: NodeInfo = { id: n.id, text: texts.get(n.id) ?? "", x: p.x, y: p.y - labelOffset(baseFs), fs, word, prev: prevStart.get(n.id), syl: syllableText.get(n.id), manual: pinned[n.id] !== undefined, box: p, rot: xf.rotation, extra: false, locked: xf.locked, grouped: grouped(n.id), z: depthOf(n.id, seedNum) };
+        const info: NodeInfo = { id: n.id, text: texts.get(n.id) ?? "", x: p.x, y: p.y - labelOffset(baseFs), fs, word, prev: prevStart.get(n.id), syl: syllableText.get(n.id), manual: pinned[n.id] !== undefined, box: p, rot: xf.rotation, extra: false, locked: xf.locked, grouped: grouped(n.id), z: depthOf(n.id, seedNum), wb: wobblePhase(n.id, seedNum) };
         byId.set(n.id, info);
         nodes.push(info);
         textOf[n.id] = info.text;
@@ -387,13 +388,15 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
         const lab = labelOffset(fs);
         const box: PlacedNode = { id: ex.id, x: sx, y: sy + lab, w: wd + fs * 0.8, h: fs * 2.3, fontSize: fs, hidden: false };
         placed.push(box);
-        const info: NodeInfo = { id: ex.id, text: ex.text, x: sx, y: sy, fs, word: undefined, prev: undefined, syl: undefined, manual: true, box, rot: ex.rotation, extra: true, locked: ex.locked, grouped: ex.groupId !== undefined, z: depthOf(ex.id, seedNum) };
+        const info: NodeInfo = { id: ex.id, text: ex.text, x: sx, y: sy, fs, word: undefined, prev: undefined, syl: undefined, manual: true, box, rot: ex.rotation, extra: true, locked: ex.locked, grouped: ex.groupId !== undefined, z: depthOf(ex.id, seedNum), wb: wobblePhase(ex.id, seedNum) };
         byId.set(ex.id, info);
         nodes.push(info);
         textOf[ex.id] = ex.text;
         norm[ex.id] = { x: ex.x, y: ex.y };
       }
 
+      // how far a connection may reach: 1 = no limit, smaller = only connections shorter than that share of the screen diagonal
+      const maxLen = L.cs.lineReach >= 1 ? Infinity : L.cs.lineReach * Math.hypot(sw, sh);
       const ids = new Set(byId.keys());
       const indexOf = new Map(nodes.map((n, i) => [n.id, i] as const));
       const edges: EdgeInfo[] = [];
@@ -416,12 +419,12 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
         const len = Math.hypot(dx, dy);
         const g0 = starRadius(first.fs) * 1.3 + 2;
         const g1 = starRadius(second.fs) * 1.3 + 2;
-        if (len < g0 + g1 + 4) continue;
+        if (len < g0 + g1 + 4 || len > maxLen) continue;
         const ux = dx / len;
         const uy = dy / len;
         edges.push({ kind: e.kind, later, laterPrev: later ? prevStart.get(later.id) : undefined, sx: first.x + ux * g0, sy: first.y + uy * g0, fx: second.x - ux * g1, fy: second.y - uy * g1, rest: a.extra || b.extra, from: e.from, to: e.to, ai: indexOf.get(first.id) ?? 0, bi: indexOf.get(second.id) ?? 0 });
       }
-      return { nodes, edges, placed, norm, texts: textOf, hidden, xf: nodes.map(() => ({ dx: 0, dy: 0, scale: 1, alpha: 1 })) };
+      return { nodes, edges, placed, norm, texts: textOf, hidden, xf: nodes.map(() => ({ dx: 0, dy: 0, scale: 1, alpha: 1, rot: 0 })) };
     };
 
     const planFor = (index: number): Plan | undefined => {
@@ -466,12 +469,28 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
       const sw = Math.max(1, w - L.safe.left - L.safe.right);
       const sh = Math.max(1, h - L.safe.top - L.safe.bottom);
       const depthOn = !staticMode && L.motion.mode === "depth" && L.motion.intensity > 0;
-      if (depthOn) for (let i = 0; i < plan.nodes.length; i++) depthTransform((plan.nodes[i] as NodeInfo).z, curSec, L.motion, curSpeed, plan.xf[i]);
+      const wobbleOn = !staticMode && L.motion.wobble > 0 && curSpeed > 0;
+      const shifted = depthOn || wobbleOn;
+      if (shifted) {
+        for (let i = 0; i < plan.nodes.length; i++) {
+          const ni = plan.nodes[i] as NodeInfo;
+          const x = plan.xf[i] as DepthXform;
+          if (depthOn) depthTransform(ni.z, curSec, L.motion, curSpeed, x);
+          else {
+            x.dx = 0;
+            x.dy = 0;
+            x.scale = 1;
+            x.alpha = 1;
+            x.rot = 0;
+          }
+          if (wobbleOn) wobbleInto(x, ni.wb, curSec, L.motion.wobble, curSpeed);
+        }
+      }
 
       // --- connections ----------------------------------------------------------------------
       for (const e0 of plan.edges) {
         let e = e0;
-        if (depthOn) {
+        if (shifted) {
           const a = plan.xf[e0.ai];
           const b = plan.xf[e0.bi];
           if (a && b) e = { ...e0, sx: e0.sx + a.dx * sw, sy: e0.sy + a.dy * sh, fx: e0.fx + b.dx * sw, fy: e0.fy + b.dy * sh };
@@ -501,7 +520,7 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
       // --- stars and labels -----------------------------------------------------------------
       for (let k = 0; k < plan.nodes.length; k++) {
         const ni = plan.nodes[k] as NodeInfo;
-        const xd = depthOn ? plan.xf[k] : undefined;
+        const xd = shifted ? plan.xf[k] : undefined;
         const nx = ni.x + (xd ? xd.dx * sw : 0);
         const ny = ni.y + (xd ? xd.dy * sh : 0);
         const nfs = ni.fs * (xd ? xd.scale : 1);
@@ -510,9 +529,10 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
         if (!word && !staticMode && !ni.extra) continue;
         const rv: RevealNode = staticMode || !word ? (ni.extra && !staticMode ? REST_NODE : EDIT_NODE) : revealNode(word, ni.prev, posMs, rs);
         if (!rv.visible) continue;
-        if (ni.rot !== 0) {
+        const rotTot = ni.rot + (xd ? xd.rot : 0);
+        if (rotTot !== 0) {
           canvas.save();
-          canvas.rotate(ni.rot, nx, ny);
+          canvas.rotate(rotTot, nx, ny);
         }
         const op = Math.min(1, rv.opacity) * alpha2;
         const R = starRadius(nfs) * 1.3 * rv.starScale;
@@ -603,7 +623,7 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
             if (L.linkFrom === ni.id) canvas.drawCircle(ni.x, ni.y, starRadius(ni.fs) * 1.3 + 8, kit.stroke);
           }
         }
-        if (ni.rot !== 0) canvas.restore();
+        if (rotTot !== 0) canvas.restore();
       }
     };
 
@@ -629,7 +649,7 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
       let minDt = frameIntervalMs(L.target, L.profile);
       if (settled) {
         // Only the faint edge-glow breathing is left; skip it entirely under reduced motion.
-        if (reduced || !(L.cs.edgeGlow || L.motion.mode === "depth" || L.motion.particles > 0)) return;
+        if (reduced || !(L.cs.edgeGlow || L.motion.mode === "depth" || L.motion.particles > 0 || L.motion.wobble > 0)) return;
         minDt = Math.max(minDt, 1000 / L.spec.idleFps - 1.5);
       }
       if (lastDrawT >= 0 && t - lastDrawT < minDt) return;
@@ -660,9 +680,10 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
       governor.setProfile(L.spec);
       const q = governor.level;
 
-      if (L.cs.color !== colorKey || L.spec.edgeBand !== bandKey) {
+      const bandNow = Math.max(8, Math.round(L.spec.edgeBand * L.cs.edgeReach));
+      if (L.cs.color !== colorKey || bandNow !== bandKey) {
         colorKey = L.cs.color;
-        bandKey = L.spec.edgeBand;
+        bandKey = bandNow;
         accentHex = colorKey;
         litHex = mixHex(colorKey, "#ffffff", 0.55);
         setKitColors(kit, accentHex, litHex);

@@ -22,6 +22,11 @@ export function estimateWordTiming(lyrics: Lyrics, opts: EstimateOptions = {}): 
     const next = lyrics.lines[i + 1]?.startMs;
     let end = line.endMs ?? next ?? opts.trackDurationMs ?? lineStart + 4000;
     end = Math.min(end, lineStart + maxLine);
+    // A line followed by a long gap (instrumental, pause) is not sung across the whole gap: assume a normal
+    // singing pace, so its last words are not shown seconds late. Dense songs still use the whole gap.
+    const chars = line.words.reduce((a, w) => a + w.text.length, 0);
+    const plausible = Math.max(900, chars * 100 + line.words.length * 110) * 1.5;
+    end = Math.min(end, lineStart + plausible);
     if (end <= lineStart) return line;
 
     const weights = line.words.map((w) => Math.max(1, w.text.length));

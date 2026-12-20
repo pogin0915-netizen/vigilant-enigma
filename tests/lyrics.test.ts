@@ -102,15 +102,20 @@ describe("parseLrc enhanced", () => {
 
 describe("estimateWordTiming", () => {
   it("marks every word estimated and keeps syncLevel line", () => {
-    const e = estimateWordTiming(parseLrc("[00:10.00]aa bbbb\n[00:14.00]next"));
+    // a long line that fills its whole gap (dense song): spread over the 4 s gap, weights 2:4
+    const e = estimateWordTiming(parseLrc("[00:10.00]aa bbbb cc dddddd eeeee ff gggg hhh\n[00:14.00]next"));
     expect(e.syncLevel).toBe("line");
     expect(e.estimated).toBe(true);
     const w = e.lines[0]?.words ?? [];
     expect(w.every((x) => x.timing === "estimated")).toBe(true);
     expect(w[0]?.startMs).toBe(10_000);
-    expect(w[1]?.endMs).toBe(14_000);
-    // weights 2:4 across 4s
-    expect(w[0]?.endMs).toBe(11_333);
+    expect(w[w.length - 1]?.endMs).toBe(14_000);
+  });
+  it("does not stretch a short line across a long gap", () => {
+    const e = estimateWordTiming(parseLrc("[00:10.00]aa bbbb\n[00:30.00]next"));
+    const w = e.lines[0]?.words ?? [];
+    expect(w[1]?.endMs).toBeLessThan(12_000); // about 1.35 s, not 8 s
+    expect(w[1]?.endMs).toBeGreaterThan(10_900);
   });
   it("leaves genuine word-level lyrics untouched", () => {
     const l = parseLrc(ENH);
