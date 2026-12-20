@@ -25,7 +25,7 @@ export function ConstellationControls({ visible, onClose, trackId, editing, onTo
   const cs = st.constellation;
   const [presetName, setPresetName] = useState("");
   const set = (p: Partial<ConstellationSettings>) => settings.setConstellation(p);
-  const hasManual = Object.keys(st.manualNodes[trackId] ?? {}).length > 0;
+  const hasManual = Object.keys(st.manualNodes[trackId] ?? {}).length > 0 || st.compositions[trackId] !== undefined;
 
   return (
     <Modal transparent animationType="slide" visible={visible} onRequestClose={onClose}>
@@ -81,8 +81,16 @@ export function ConstellationControls({ visible, onClose, trackId, editing, onTo
           </Group>
 
           <Group title="Arrange words">
-            <Toggle label="Move words (drag to place, placed words stay locked)" value={editing} onChange={onToggleEditing} />
-            {hasManual ? <Button label="Reset arrangement for this song" kind="ghost" onPress={() => settings.clearNodes(trackId)} /> : null}
+            <Toggle
+              label="Arrange words: move, resize, turn, group, connect, align, zoom"
+              value={editing}
+              onChange={(v) => {
+                onToggleEditing(v);
+                if (v) onClose();
+              }}
+            />
+            <Text style={type.small}>{st.recipe ? "A layout recipe is on: it places words automatically. Words you move stay where you put them." : "Open the toolbar, then use Layouts to build a layout from rules."}</Text>
+            {hasManual ? <Button label="Reset arrangement for this song" kind="ghost" onPress={() => settings.clearComposition(trackId)} /> : null}
           </Group>
 
           <Group title="Presets">

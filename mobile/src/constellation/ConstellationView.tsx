@@ -1,6 +1,9 @@
 import { buildScenes } from "@sonora/core/constellation/graph";
 import { GROWTH_BIG, labelOffset, starRadius } from "@sonora/core/constellation/growth";
 import { layoutScene, toNormalized, type LayoutInput } from "@sonora/core/constellation/layout";
+import { generate } from "@sonora/core/composition/generators";
+import { applyLinks, clampView, expandSelection, getXform, guidesFor, link as linkNodes, moveBy, panBy, pinnedPositions, snapPoint, zoomAt } from "@sonora/core/composition/ops";
+import type { Pos, PosMap, ViewState } from "@sonora/core/composition/types";
 import { hashSeed, mulberry32 } from "@sonora/core/constellation/rng";
 import { DEFAULT_REVEAL, onsetEnergy, pickScene, revealEdge, revealNode, sceneTimes, type RevealNode, type RevealStyle } from "@sonora/core/constellation/reveal";
 import type { EdgeKind, Insets, LayoutResult, PlacedNode } from "@sonora/core/constellation/types";
@@ -30,7 +33,8 @@ import { Text, View, type GestureResponderEvent, type StyleProp, type ViewStyle 
 import { useSharedValue } from "react-native-reanimated";
 import { frameStats, perfStore, publishPerf, stopPerf } from "../platform/perfMeter";
 import { getPlayer } from "../platform/player";
-import { settings, settingsStore, type ConstellationSettings } from "../state/settings";
+import { compositionFor, editor, editorStore, sceneBridge } from "../state/editor";
+import { settingsStore, type ConstellationSettings } from "../state/settings";
 import { useStore } from "../util/store";
 
 /**
@@ -114,6 +118,12 @@ interface NodeInfo {
   manual: boolean;
   /** Label box, for edit outlines. */
   box: PlacedNode;
+  /** Degrees, about the star. */
+  rot: number;
+  /** A word the user added (copy/paste); it has no lyric timing and simply stays while its phrase is on screen. */
+  extra: boolean;
+  locked: boolean;
+  grouped: boolean;
 }
 
 /** A connection with its geometry already resolved (oriented earlier -> later, shortened by the star radii). */
@@ -125,6 +135,10 @@ interface EdgeInfo {
   sy: number;
   fx: number;
   fy: number;
+  /** Connects a word the user added: drawn fully, not revealed. */
+  rest: boolean;
+  from: string;
+  to: string;
 }
 
 /** Everything about a phrase that does not change from frame to frame. */
@@ -132,14 +146,32 @@ interface Plan {
   nodes: NodeInfo[];
   edges: EdgeInfo[];
   placed: PlacedNode[];
+  /** Positions before any drag, normalized to the safe area, for the editor. */
+  norm: PosMap;
+  texts: Record<string, string>;
+  hidden: number;
 }
+
+/** Live preview of moving the selection. Deltas are in layout pixels. */
+interface DragState {
+  ids: Set<string>;
+  dx: number;
+  dy: number;
+  guideX: number[];
+  guideY: number[];
+}
+
+const REST_NODE: RevealNode = { visible: true, arriving: false, opacity: 0.9, scale: 1, starScale: 1, emphasis: 0.12, labelOpacity: 1, ring: 0 };
 
 const EDIT_EDGE = { progress: 1, opacity: 0.4, glow: 0 };
 
 function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, onActiveLine }: ConstellationViewProps) {
   const st = useStore(settingsStore);
-  const cs = st.constellation;
-  const manual = st.manualNodes[track.id];
+  const ed = useStore(editorStore);
+  const recipe = st.recipe;
+  // A generative recipe always uses the Growth arrangement (it supplies the star positions).
+  const cs = useMemo(() => (recipe && st.constellation.layout !== "growth" ? { ...st.constellation, layout: "growth" as const } : st.constellation), [st.constellation, recipe]);
+  const comp = useMemo(() => compositionFor(st, track.id), [st.compositions, st.manualNodes, track.id]);
   const growth = cs.layout === "growth";
   const safeEff = safe ?? (growth ? GROWTH_SAFE : DEFAULT_SAFE);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -169,20 +201,28 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
     return m;
   }, [lyrics]);
 
+  /** Everything in the arrangement that changes where or how big words are (the camera is applied at draw time). */
+  const compKey = useMemo(() => JSON.stringify([comp.nodes, comp.extras, comp.add, comp.remove]), [comp]);
+  const recipeKey = useMemo(() => (recipe ? JSON.stringify(recipe) : ""), [recipe]);
   const perf = st.perf;
   const spec = PROFILES[perf.profile];
   const layoutKey = useMemo(
-    () => `${cs.layout}|${cs.fontScale}|${density}|${size.w}x${size.h}|${JSON.stringify(manual ?? {})}|${safeEff.top}|${safeEff.bottom}|${safeEff.left}|${safeEff.right}`,
-    [cs.layout, cs.fontScale, density, size.w, size.h, manual, safeEff.top, safeEff.bottom, safeEff.left, safeEff.right],
+    () => `${cs.layout}|${cs.fontScale}|${density}|${size.w}x${size.h}|${compKey}|${recipeKey}|${safeEff.top}|${safeEff.bottom}|${safeEff.left}|${safeEff.right}`,
+    [cs.layout, cs.fontScale, density, size.w, size.h, compKey, recipeKey, safeEff.top, safeEff.bottom, safeEff.left, safeEff.right],
   );
 
   // Everything the frame loop reads that changes without restarting the loop. `version` counts renders,
   // so the loop can tell "something may have changed" from "nothing changed, nothing is playing".
-  const live = useRef({ cs, manual, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine, spec, target: perf.targetFps, profile: perf.profile, layoutKey, anticipationMs: st.sync.anticipationMs, version: 0 });
-  live.current = { cs, manual, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine, spec, target: perf.targetFps, profile: perf.profile, layoutKey, anticipationMs: st.sync.anticipationMs, version: live.current.version + 1 };
+  const selection = useMemo(() => new Set(ed.selection), [ed.selection]);
+  const live = useRef({ cs, comp, recipe, selection, linkFrom: ed.linkFrom, grid: comp.grid, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine, spec, target: perf.targetFps, profile: perf.profile, layoutKey, anticipationMs: st.sync.anticipationMs, version: 0 });
+  live.current = { cs, comp, recipe, selection, linkFrom: ed.linkFrom, grid: comp.grid, editing, reduced: st.reducedMotion, safe: safeEff, onActiveLine, spec, target: perf.targetFps, profile: perf.profile, layoutKey, anticipationMs: st.sync.anticipationMs, version: live.current.version + 1 };
   const placedRef = useRef<{ nodes: PlacedNode[]; sceneIndex: number }>({ nodes: [], sceneIndex: 0 });
-  /** Drag pointer = the label center, for every layout. */
-  const drag = useRef<{ id: string; x: number; y: number } | undefined>(undefined);
+  /** Moving the selection: preview only; the edit is committed when the finger lifts. */
+  const drag = useRef<DragState | undefined>(undefined);
+  /** The camera. Follows the saved arrangement, except while the fingers are changing it. */
+  const cam = useRef<ViewState>(comp.view);
+  const camBusy = useRef(false);
+  if (!camBusy.current) cam.current = comp.view;
 
   useEffect(() => {
     const { w, h } = size;
@@ -250,9 +290,10 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
           measure: (text, fs) => fontFor(fs, false).getTextWidth(text),
           maxFontSize: 34,
         };
-        if (L.manual) {
-          input.manual = L.manual;
-          input.locked = new Set(Object.keys(L.manual));
+        const pins = pinsFor(sceneIndex);
+        if (pins) {
+          input.manual = pins;
+          input.locked = new Set(Object.keys(pins));
         }
         r = layoutScene(input);
         cache.layouts.set(sceneIndex, r);
@@ -260,30 +301,93 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
       return r;
     };
 
-    const buildPlan = (index: number, dragged: { id: string; x: number; y: number } | undefined): Plan | undefined => {
+    /** Pinned star positions for a phrase: what the recipe generates, overridden by words the user moved. */
+    const pinsFor = (index: number): PosMap | undefined => {
+      const L = live.current;
+      const scene = scenes[index];
+      if (!scene) return undefined;
+      let m: PosMap | undefined;
+      if (L.recipe && L.cs.layout === "growth") {
+        const rw = Math.max(1, w - L.safe.left - L.safe.right);
+        const rh = Math.max(1, h - L.safe.top - L.safe.bottom);
+        const pts = generate(L.recipe, scene.nodes.length, rw / rh);
+        m = {};
+        scene.nodes.forEach((n, i) => {
+          const p = pts[i];
+          if (p) (m as PosMap)[n.id] = p;
+        });
+      }
+      const pinned = pinnedPositions(L.comp);
+      for (const n of scene.nodes) {
+        const p = pinned[n.id];
+        if (p) (m ??= {})[n.id] = p;
+      }
+      return m;
+    };
+
+    const buildPlan = (index: number, dragged: DragState | undefined): Plan | undefined => {
       const scene = scenes[index];
       const layout = layoutFor(index);
       if (!scene || !layout) return undefined;
       const L = live.current;
       const isGrowth = L.cs.layout === "growth";
+      const sw = Math.max(1, w - L.safe.left - L.safe.right);
+      const sh = Math.max(1, h - L.safe.top - L.safe.bottom);
       const texts = new Map(scene.nodes.map((n) => [n.id, n.text] as const));
       const byId = new Map<string, NodeInfo>();
       const nodes: NodeInfo[] = [];
       const placed: PlacedNode[] = [];
+      const norm: PosMap = {};
+      const textOf: Record<string, string> = {};
+      let hidden = 0;
+      const pinned = pinnedPositions(L.comp);
+      const grouped = (id: string) => getXform(L.comp, id).groupId !== undefined;
       for (const n of layout.nodes) {
         if (n.hidden) continue;
-        const p = dragged && dragged.id === n.id ? { ...n, x: dragged.x, y: dragged.y } : n;
+        const xf = getXform(L.comp, n.id);
+        if (xf.hidden) {
+          hidden++;
+          continue;
+        }
+        const moved = dragged?.ids.has(n.id) === true;
+        const p = moved && dragged ? { ...n, x: n.x + dragged.dx, y: n.y + dragged.dy } : n;
         placed.push(p);
-        const fs = isGrowth ? p.fontSize : Math.max(10, p.fontSize / 1.7);
-        const word = wordMap.get(p.id);
-        const info: NodeInfo = { id: p.id, text: texts.get(p.id) ?? "", x: p.x, y: p.y - labelOffset(fs), fs, word, prev: prevStart.get(p.id), syl: syllableText.get(p.id), manual: !!L.manual?.[p.id], box: p };
-        byId.set(p.id, info);
+        const baseFs = isGrowth ? n.fontSize : Math.max(10, n.fontSize / 1.7);
+        const fs = baseFs * xf.scale;
+        const word = wordMap.get(n.id);
+        // the star stays where the layout put it; a bigger or smaller word grows around it
+        const info: NodeInfo = { id: n.id, text: texts.get(n.id) ?? "", x: p.x, y: p.y - labelOffset(baseFs), fs, word, prev: prevStart.get(n.id), syl: syllableText.get(n.id), manual: pinned[n.id] !== undefined, box: p, rot: xf.rotation, extra: false, locked: xf.locked, grouped: grouped(n.id) };
+        byId.set(n.id, info);
         nodes.push(info);
+        textOf[n.id] = info.text;
+        norm[n.id] = toNormalized({ x: n.x, y: isGrowth ? n.y - labelOffset(n.fontSize) : n.y }, w, h, L.safe);
       }
       // keep the scene's own order (drives paint order); anything the layout dropped is simply absent
-      nodes.sort((a, b) => (scene.nodes.findIndex((n) => n.id === a.id) - scene.nodes.findIndex((n) => n.id === b.id)));
+      const order = new Map(scene.nodes.map((n, i) => [n.id, i] as const));
+      nodes.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+
+      // words the user added (copy / paste / duplicate) belong to one phrase
+      const baseFs = layout.fontSize;
+      for (const ex of Object.values(L.comp.extras)) {
+        if (ex.scene !== index) continue;
+        const moved = dragged?.ids.has(ex.id) === true;
+        const sx = L.safe.left + ex.x * sw + (moved && dragged ? dragged.dx : 0);
+        const sy = L.safe.top + ex.y * sh + (moved && dragged ? dragged.dy : 0);
+        const fs = (isGrowth ? baseFs : Math.max(10, baseFs / 1.7)) * ex.scale;
+        const wd = fontFor(fs, false).getTextWidth(ex.text);
+        const lab = labelOffset(fs);
+        const box: PlacedNode = { id: ex.id, x: sx, y: sy + lab, w: wd + fs * 0.8, h: fs * 2.3, fontSize: fs, hidden: false };
+        placed.push(box);
+        const info: NodeInfo = { id: ex.id, text: ex.text, x: sx, y: sy, fs, word: undefined, prev: undefined, syl: undefined, manual: true, box, rot: ex.rotation, extra: true, locked: ex.locked, grouped: ex.groupId !== undefined };
+        byId.set(ex.id, info);
+        nodes.push(info);
+        textOf[ex.id] = ex.text;
+        norm[ex.id] = { x: ex.x, y: ex.y };
+      }
+
+      const ids = new Set(byId.keys());
       const edges: EdgeInfo[] = [];
-      for (const e of layout.edges) {
+      for (const e of applyLinks(layout.edges, L.comp, ids)) {
         const a = byId.get(e.from);
         const b = byId.get(e.to);
         if (!a || !b) continue;
@@ -294,6 +398,8 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
           first = b;
           second = a;
           later = a.word;
+        } else if (!b.word && a.word) {
+          later = undefined;
         }
         const dx = second.x - first.x;
         const dy = second.y - first.y;
@@ -303,9 +409,9 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
         if (len < g0 + g1 + 4) continue;
         const ux = dx / len;
         const uy = dy / len;
-        edges.push({ kind: e.kind, later, laterPrev: later ? prevStart.get(later.id) : undefined, sx: first.x + ux * g0, sy: first.y + uy * g0, fx: second.x - ux * g1, fy: second.y - uy * g1 });
+        edges.push({ kind: e.kind, later, laterPrev: later ? prevStart.get(later.id) : undefined, sx: first.x + ux * g0, sy: first.y + uy * g0, fx: second.x - ux * g1, fy: second.y - uy * g1, rest: a.extra || b.extra, from: e.from, to: e.to });
       }
-      return { nodes, edges, placed };
+      return { nodes, edges, placed, norm, texts: textOf, hidden };
     };
 
     const planFor = (index: number): Plan | undefined => {
@@ -335,12 +441,18 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
       if (!plan) return;
       const staticMode = L.editing;
       const glowAmt = L.cs.glow;
-      if (staticMode) placedRef.current = { nodes: plan.placed, sceneIndex: index };
+      if (staticMode) {
+        placedRef.current = { nodes: plan.placed, sceneIndex: index };
+        sceneBridge.pos = plan.norm;
+        sceneBridge.texts = plan.texts;
+        sceneBridge.sceneIndex = index;
+        sceneBridge.hiddenCount = plan.hidden;
+      }
 
       // --- connections ----------------------------------------------------------------------
       for (const e of plan.edges) {
-        const re = staticMode || !e.later ? EDIT_EDGE : revealEdge(e.later, e.laterPrev, e.kind, posMs, rs);
-        if (!staticMode && !e.later) continue;
+        const re = staticMode || e.rest || !e.later ? EDIT_EDGE : revealEdge(e.later, e.laterPrev, e.kind, posMs, rs);
+        if (!staticMode && !e.later && !e.rest) continue;
         const op = re.opacity * alpha;
         if (op < 0.02 || re.progress < 0.01) continue;
         const ex = e.sx + (e.fx - e.sx) * re.progress;
@@ -354,7 +466,7 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
         kit.stroke.setAlphaf(Math.min(1, op));
         kit.stroke.setStrokeWidth(e.kind === "sequential" ? 1.1 : 0.8);
         canvas.drawLine(e.sx, e.sy, ex, ey, kit.stroke);
-        if (re.progress < 1 && !staticMode) {
+        if (re.progress < 1 && !staticMode && !e.rest) {
           kit.fill.setColor(kit.lit);
           kit.fill.setAlphaf(Math.min(1, op));
           canvas.drawCircle(ex, ey, 1.8, kit.fill);
@@ -364,9 +476,13 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
       // --- stars and labels -----------------------------------------------------------------
       for (const ni of plan.nodes) {
         const word = ni.word;
-        if (!word && !staticMode) continue;
-        const rv: RevealNode = staticMode || !word ? EDIT_NODE : revealNode(word, ni.prev, posMs, rs);
+        if (!word && !staticMode && !ni.extra) continue;
+        const rv: RevealNode = staticMode || !word ? (ni.extra && !staticMode ? REST_NODE : EDIT_NODE) : revealNode(word, ni.prev, posMs, rs);
         if (!rv.visible) continue;
+        if (ni.rot !== 0) {
+          canvas.save();
+          canvas.rotate(ni.rot, ni.x, ni.y);
+        }
         const op = Math.min(1, rv.opacity) * alpha;
         const R = starRadius(ni.fs) * 1.3 * rv.starScale;
         const color = kit.emColors[Math.max(0, Math.min(EM_STEPS, Math.round(rv.emphasis * EM_STEPS)))] as Float32Array;
@@ -427,13 +543,26 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
           }
         }
 
-        if (L.editing || ni.manual) {
+        if (L.editing) {
           const p = ni.box;
-          kit.stroke.setColor(ni.manual ? kit.accent : kit.white);
-          kit.stroke.setAlphaf(ni.manual ? 0.55 : 0.18);
-          kit.stroke.setStrokeWidth(1);
+          const picked = L.selection.has(ni.id);
+          kit.stroke.setColor(picked ? kit.lit : ni.manual ? kit.accent : kit.white);
+          kit.stroke.setAlphaf(picked ? 0.95 : ni.manual ? 0.5 : 0.16);
+          kit.stroke.setStrokeWidth(picked ? 2 : 1);
           canvas.drawRRect(Skia.RRectXY(Skia.XYWHRect(p.x - p.w / 2, p.y - p.h / 2, p.w, p.h), 6, 6), kit.stroke);
+          if (ni.locked || ni.grouped || L.linkFrom === ni.id) {
+            // small markers: filled square = locked, ring = in a group, big ring = connection starts here
+            kit.fill.setColor(kit.white);
+            kit.fill.setAlphaf(0.85);
+            if (ni.locked) canvas.drawRect(Skia.XYWHRect(p.x - p.w / 2 + 2, p.y - p.h / 2 + 2, 6, 6), kit.fill);
+            kit.stroke.setColor(kit.white);
+            kit.stroke.setAlphaf(0.85);
+            kit.stroke.setStrokeWidth(1.2);
+            if (ni.grouped) canvas.drawCircle(p.x + p.w / 2 - 6, p.y - p.h / 2 + 6, 3.5, kit.stroke);
+            if (L.linkFrom === ni.id) canvas.drawCircle(ni.x, ni.y, starRadius(ni.fs) * 1.3 + 8, kit.stroke);
+          }
         }
+        if (ni.rot !== 0) canvas.restore();
       }
     };
 
@@ -451,7 +580,7 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
       const reduced = L.reduced;
       const posMs = player.clock.getPositionMs();
       const running = player.clock.isRunning;
-      const changed = L.version !== seenVersion || drag.current !== undefined || L.editing;
+      const changed = L.version !== seenVersion || drag.current !== undefined || camBusy.current || L.editing;
       // Nothing to animate: paused, same position, same settings, no phrase dissolving.
       const settled = !running && posMs === lastPos && !changed && !fading;
 
@@ -539,12 +668,33 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
         kit.fill.setShader(null);
       }
 
+      // The camera (zoom and pan) applies to the words, not to the screen-edge glow.
+      const view = cam.current;
+      const moved = view.zoom !== 1 || view.panX !== 0 || view.panY !== 0;
+      if (moved) {
+        canvas.save();
+        canvas.translate(w / 2 + view.panX * w, h / 2 + view.panY * h);
+        canvas.scale(view.zoom, view.zoom);
+        canvas.translate(-w / 2, -h / 2);
+      }
+      if (L.editing && L.grid.enabled) drawGrid(canvas, kit, w, h, L.safe, L.grid.size);
       if (fading) {
         const k = 1 - (t - fading.at) / CROSSFADE_MS;
         if (k > 0.01) drawScene(canvas, fading.index, k, posMs, activeLine, L, rs, q);
         else fading = undefined;
       }
       if (index >= 0) drawScene(canvas, index, alpha, posMs, activeLine, L, rs, q);
+      const dg = drag.current;
+      if (L.editing && dg) {
+        const sw = Math.max(1, w - L.safe.left - L.safe.right);
+        const sh = Math.max(1, h - L.safe.top - L.safe.bottom);
+        kit.stroke.setColor(kit.lit);
+        kit.stroke.setAlphaf(0.5);
+        kit.stroke.setStrokeWidth(1);
+        for (const gx of dg.guideX) canvas.drawLine(L.safe.left + gx * sw, 0, L.safe.left + gx * sw, h, kit.stroke);
+        for (const gy of dg.guideY) canvas.drawLine(0, L.safe.top + gy * sh, w, L.safe.top + gy * sh, kit.stroke);
+      }
+      if (moved) canvas.restore();
 
       picture.value = recorder.finishRecordingAsPicture();
 
@@ -581,20 +731,168 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
     };
   }, [size.w, size.h, scenes, times, starts, prevStart, timeline, wordMap, syllableText, lyrics, track.id, density, picture]);
 
-  // ---- dragging words (edit mode) --------------------------------------------------------------
+  // ---- editing gestures ---------------------------------------------------------------------------
+  // One finger on a word moves the selection (a drag is one undo step). One finger on empty space pans.
+  // Two fingers zoom and pan. A tap selects; with "Several" on, a tap adds or removes a word.
+  const gest = useRef<
+    | { kind: "none" }
+    | { kind: "node"; ids: string[]; hit: string; sx: number; sy: number; moved: boolean; nx: number; ny: number }
+    | { kind: "pan"; lx: number; ly: number; moved: boolean }
+    | { kind: "pinch"; dist: number; mx: number; my: number }
+  >({ kind: "none" });
+
+  const toWorld = (px: number, py: number): { x: number; y: number } => {
+    const v = cam.current;
+    return { x: size.w / 2 + (px - size.w / 2 - v.panX * size.w) / v.zoom, y: size.h / 2 + (py - size.h / 2 - v.panY * size.h) / v.zoom };
+  };
   const hit = (x: number, y: number): PlacedNode | undefined => {
     let best: PlacedNode | undefined;
     let bestD = Infinity;
+    const slack = 14 / cam.current.zoom;
     for (const n of placedRef.current.nodes) {
       const dx = Math.max(Math.abs(x - n.x) - n.w / 2, 0);
       const dy = Math.max(Math.abs(y - n.y) - n.h / 2, 0);
       const d = Math.hypot(dx, dy);
-      if (d < 14 && d < bestD) {
+      if (d < slack && d < bestD) {
         best = n;
         bestD = d;
       }
     }
     return best;
+  };
+  const safeSize = () => ({ sw: Math.max(1, size.w - live.current.safe.left - live.current.safe.right), sh: Math.max(1, size.h - live.current.safe.top - live.current.safe.bottom) });
+
+  /** Turn a raw finger movement into the movement to preview: snapped to the grid or to alignment guides. */
+  const previewDelta = (ids: string[], rawDx: number, rawDy: number): DragState => {
+    const L = live.current;
+    const { sw, sh } = safeSize();
+    const pos = sceneBridge.pos;
+    const movable = expandSelection(L.comp, ids).filter((id) => pos[id] && !getXform(L.comp, id).locked);
+    let nx = rawDx / sw;
+    let ny = rawDy / sh;
+    const first = movable[0];
+    let guideX: number[] = [];
+    let guideY: number[] = [];
+    if (first) {
+      const a = pos[first] as Pos;
+      if (L.comp.grid.snap) {
+        const s = snapPoint({ x: a.x + nx, y: a.y + ny }, L.comp.grid);
+        nx = s.x - a.x;
+        ny = s.y - a.y;
+      }
+      const moving: PosMap = {};
+      const others: PosMap = {};
+      for (const [id, p] of Object.entries(pos)) {
+        if (movable.includes(id)) moving[id] = { x: p.x + nx, y: p.y + ny };
+        else others[id] = p;
+      }
+      const g = guidesFor(moving, others);
+      if (!L.comp.grid.snap) {
+        nx += g.snapDx;
+        ny += g.snapDy;
+      }
+      guideX = g.xs;
+      guideY = g.ys;
+    }
+    return { ids: new Set(movable), dx: nx * sw, dy: ny * sh, guideX, guideY };
+  };
+
+  const tapNode = (id: string) => {
+    const L = live.current;
+    const ed0 = editorStore.get();
+    if (ed0.linkFrom) {
+      if (ed0.linkFrom !== id) editor.apply(linkNodes(editor.current(), ed0.linkFrom, id));
+      editor.setLinkFrom(undefined);
+      return;
+    }
+    if (ed0.multi) editor.toggle(id);
+    else editor.select(L.selection.has(id) && L.selection.size === 1 ? [] : [id]);
+  };
+
+  const onGrant = (e: GestureResponderEvent) => {
+    const t = e.nativeEvent.touches;
+    camBusy.current = false;
+    if (t.length >= 2) {
+      const a = t[0];
+      const b = t[1];
+      if (a && b) gest.current = { kind: "pinch", dist: Math.hypot(a.locationX - b.locationX, a.locationY - b.locationY) || 1, mx: (a.locationX + b.locationX) / 2, my: (a.locationY + b.locationY) / 2 };
+      camBusy.current = true;
+      drag.current = undefined;
+      return;
+    }
+    const px = e.nativeEvent.locationX;
+    const py = e.nativeEvent.locationY;
+    const wp = toWorld(px, py);
+    const n = hit(wp.x, wp.y);
+    if (n) {
+      const sel = editorStore.get().selection;
+      const ids = sel.includes(n.id) ? sel : editorStore.get().multi ? [...sel, n.id] : [n.id];
+      gest.current = { kind: "node", ids, hit: n.id, sx: px, sy: py, moved: false, nx: 0, ny: 0 };
+    } else {
+      gest.current = { kind: "pan", lx: px, ly: py, moved: false };
+    }
+  };
+
+  const onMove = (e: GestureResponderEvent) => {
+    const t = e.nativeEvent.touches;
+    const g = gest.current;
+    if (t.length >= 2) {
+      const a = t[0];
+      const b = t[1];
+      if (!a || !b) return;
+      const dist = Math.hypot(a.locationX - b.locationX, a.locationY - b.locationY) || 1;
+      const mx = (a.locationX + b.locationX) / 2;
+      const my = (a.locationY + b.locationY) / 2;
+      let v = cam.current;
+      if (g.kind === "pinch") {
+        v = zoomAt(v, dist / g.dist, mx / size.w, my / size.h);
+        v = panBy(v, (mx - g.mx) / size.w, (my - g.my) / size.h);
+      }
+      cam.current = v;
+      camBusy.current = true;
+      drag.current = undefined;
+      gest.current = { kind: "pinch", dist, mx, my };
+      return;
+    }
+    const px = e.nativeEvent.locationX;
+    const py = e.nativeEvent.locationY;
+    if (g.kind === "node") {
+      const dx = (px - g.sx) / cam.current.zoom;
+      const dy = (py - g.sy) / cam.current.zoom;
+      if (!g.moved && Math.hypot(dx, dy) < 6) return;
+      if (!g.moved && !editorStore.get().selection.includes(g.hit)) editor.select(g.ids);
+      const d = previewDelta(g.ids, dx, dy);
+      const { sw, sh } = safeSize();
+      drag.current = d;
+      gest.current = { ...g, moved: true, nx: d.dx / sw, ny: d.dy / sh };
+    } else if (g.kind === "pan") {
+      const dx = px - g.lx;
+      const dy = py - g.ly;
+      if (!g.moved && Math.hypot(dx, dy) < 6) return;
+      cam.current = panBy(cam.current, dx / size.w, dy / size.h);
+      camBusy.current = true;
+      gest.current = { kind: "pan", lx: px, ly: py, moved: true };
+    }
+    // a pinch that is down to one finger waits until all fingers lift
+  };
+
+  const onRelease = () => {
+    const g = gest.current;
+    gest.current = { kind: "none" };
+    drag.current = undefined;
+    if (g.kind === "node") {
+      if (g.moved) editor.apply(moveBy(editor.current(), g.ids, { x: g.nx, y: g.ny }, sceneBridge.pos));
+      else tapNode(g.hit);
+    } else if (g.kind === "pan") {
+      if (g.moved) editor.setView(cam.current);
+      else {
+        editor.setLinkFrom(undefined);
+        if (!editorStore.get().multi) editor.select([]);
+      }
+    } else if (g.kind === "pinch") {
+      editor.setView(clampView(cam.current));
+    }
+    camBusy.current = false;
   };
 
   return (
@@ -603,28 +901,13 @@ function ConstellationViewImpl({ track, lyrics, timeline, editing, style, safe, 
       onLayout={(e) => setSize({ w: Math.round(e.nativeEvent.layout.width), h: Math.round(e.nativeEvent.layout.height) })}
       onStartShouldSetResponder={() => live.current.editing}
       onMoveShouldSetResponder={() => live.current.editing}
-      onResponderGrant={(e: GestureResponderEvent) => {
-        const n = hit(e.nativeEvent.locationX, e.nativeEvent.locationY);
-        drag.current = n ? { id: n.id, x: n.x, y: n.y } : undefined;
-      }}
-      onResponderMove={(e: GestureResponderEvent) => {
-        if (drag.current) drag.current = { id: drag.current.id, x: e.nativeEvent.locationX, y: e.nativeEvent.locationY };
-      }}
-      onResponderRelease={() => {
-        const d = drag.current;
-        drag.current = undefined;
-        if (!d) return;
-        const L = live.current;
-        // Growth stores the STAR position (the label hangs below it); other layouts store the label center.
-        let pos = { x: d.x, y: d.y };
-        if (L.cs.layout === "growth") {
-          const node = placedRef.current.nodes.find((n) => n.id === d.id);
-          if (node) pos = { x: d.x, y: d.y - labelOffset(node.fontSize) };
-        }
-        settings.setNode(track.id, d.id, clamp01(toNormalized(pos, size.w, size.h, L.safe)));
-      }}
+      onResponderGrant={onGrant}
+      onResponderMove={onMove}
+      onResponderRelease={onRelease}
       onResponderTerminate={() => {
+        gest.current = { kind: "none" };
         drag.current = undefined;
+        camBusy.current = false;
       }}
       accessibilityLabel="Constellation lyrics visualization. The current lyric is also shown as text."
     >
@@ -667,6 +950,22 @@ function drawLit(canvas: SkCanvas, paint: SkPaint, lit: Rgba, text: string, text
   paint.setAlphaf(Math.min(1, 0.98 * alpha));
   canvas.drawText(text, textX, baseline, paint, font);
   canvas.restore();
+}
+
+/** Faint grid over the safe area (cell = a fraction of the area), so words can be lined up by eye. */
+function drawGrid(canvas: SkCanvas, kit: Kit, w: number, h: number, safe: Insets, cell: number): void {
+  const x0 = safe.left;
+  const y0 = safe.top;
+  const sw = Math.max(1, w - safe.left - safe.right);
+  const sh = Math.max(1, h - safe.top - safe.bottom);
+  const step = Math.max(0.02, cell);
+  kit.stroke.setColor(kit.white);
+  kit.stroke.setAlphaf(0.1);
+  kit.stroke.setStrokeWidth(1);
+  for (let f = 0; f <= 1.0001; f += step) {
+    canvas.drawLine(x0 + f * sw, y0, x0 + f * sw, y0 + sh, kit.stroke);
+    canvas.drawLine(x0, y0 + f * sh, x0 + sw, y0 + f * sh, kit.stroke);
+  }
 }
 
 /** A four-point sparkle of radius 1 centered on the origin. */

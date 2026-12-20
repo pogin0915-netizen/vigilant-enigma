@@ -1,6 +1,9 @@
 import type { ConnectionDensity, LayoutKind } from "@sonora/core/constellation/types";
 import { isFpsTarget, isProfile, type FpsTarget, type PerfProfile } from "@sonora/core/perf/profiles";
 import { DEFAULT_LYRICS_STYLE, DEFAULT_SYNC, sanitizeLyricsStyle, sanitizeSync, type LyricsStyle, type SyncSettings } from "@sonora/core/lyrics/style";
+import type { Composition } from "@sonora/core/composition/types";
+import { sanitizeComposition } from "@sonora/core/composition/serialize";
+import { sanitizeRecipe, type Recipe } from "@sonora/core/composition/generators";
 import { createStore, persistStore } from "../util/store";
 
 export interface PerfSettings {
@@ -50,6 +53,13 @@ export interface SettingsState {
   manualNodes: Record<string, Record<string, { x: number; y: number }>>;
   /** Personal timing nudge per track in ms (never replaces provider data). */
   timingOffsets: Record<string, number>;
+  /** The hand-made arrangement of each song (positions, sizes, rotation, groups, links, camera). */
+  compositions: Record<string, Composition>;
+  /** Arrangements the user saved by name, usable on any song. */
+  savedLayouts: Record<string, Composition>;
+  /** Generative layout recipe applied to every song, or undefined. */
+  recipe: Recipe | undefined;
+  savedRecipes: Record<string, Recipe>;
 }
 
 export const DEFAULT_CONSTELLATION: ConstellationSettings = {
@@ -85,6 +95,10 @@ export const settingsStore = createStore<SettingsState>({
   reducedMotion: false,
   manualNodes: {},
   timingOffsets: {},
+  compositions: {},
+  savedLayouts: {},
+  recipe: undefined,
+  savedRecipes: {},
 });
 
 export const settings = {
@@ -125,6 +139,39 @@ export const settings = {
       return { manualNodes: rest };
     });
   },
+  setComposition(trackId: string, comp: Composition) {
+    settingsStore.set((s) => ({ compositions: { ...s.compositions, [trackId]: comp } }));
+  },
+  clearComposition(trackId: string) {
+    settingsStore.set((s) => {
+      const { [trackId]: _c, ...rest } = s.compositions;
+      const { [trackId]: _m, ...manual } = s.manualNodes;
+      return { compositions: rest, manualNodes: manual };
+    });
+  },
+  setRecipe(recipe: Recipe | undefined) {
+    settingsStore.set({ recipe });
+  },
+  saveLayout(name: string, comp: Composition) {
+    const key = name.trim().slice(0, 40) || "My layout";
+    settingsStore.set((s) => ({ savedLayouts: { ...s.savedLayouts, [key]: { ...comp, name: key } } }));
+  },
+  deleteLayout(name: string) {
+    settingsStore.set((s) => {
+      const { [name]: _x, ...rest } = s.savedLayouts;
+      return { savedLayouts: rest };
+    });
+  },
+  saveRecipe(name: string, recipe: Recipe) {
+    const key = name.trim().slice(0, 40) || "My recipe";
+    settingsStore.set((s) => ({ savedRecipes: { ...s.savedRecipes, [key]: { ...recipe, name: key } } }));
+  },
+  deleteRecipe(name: string) {
+    settingsStore.set((s) => {
+      const { [name]: _x, ...rest } = s.savedRecipes;
+      return { savedRecipes: rest };
+    });
+  },
   setTimingOffset(trackId: string, ms: number) {
     settingsStore.set((s) => ({ timingOffsets: { ...s.timingOffsets, [trackId]: ms } }));
   },
@@ -158,7 +205,22 @@ export function validateSettings(raw: unknown): Partial<SettingsState> | undefin
   if (typeof r.reducedMotion === "boolean") out.reducedMotion = r.reducedMotion;
   if (r.manualNodes && typeof r.manualNodes === "object") out.manualNodes = r.manualNodes as SettingsState["manualNodes"];
   if (r.timingOffsets && typeof r.timingOffsets === "object") out.timingOffsets = r.timingOffsets as SettingsState["timingOffsets"];
+  if (r.compositions && typeof r.compositions === "object") out.compositions = sanitizeMap(r.compositions, sanitizeComposition);
+  if (r.savedLayouts && typeof r.savedLayouts === "object") out.savedLayouts = sanitizeMap(r.savedLayouts, sanitizeComposition);
+  if (r.recipe && typeof r.recipe === "object") out.recipe = sanitizeRecipe(r.recipe);
+  if (r.savedRecipes && typeof r.savedRecipes === "object") out.savedRecipes = sanitizeMap(r.savedRecipes, sanitizeRecipe);
   return out;
+}
+
+function sanitizeMap<T>(raw: object, fn: (v: unknown) => T): Record<string, T> {
+  const out: Record<string, T> = Object.create(null) as Record<string, T>;
+  let n = 0;
+  for (const [k, v] of Object.entries(raw)) {
+    if (k === "__proto__" || n >= 200) continue;
+    out[k] = fn(v);
+    n++;
+  }
+  return { ...out };
 }
 
 export function hydrateSettings(): Promise<void> {

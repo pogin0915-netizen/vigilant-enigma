@@ -3,6 +3,8 @@ import type { Lyrics, SyncLevel } from "@sonora/core/lyrics/types";
 import { EASING_BEZIER, fontFamilyFor, lineVisual, type LyricsStyle } from "@sonora/core/lyrics/style";
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Easing, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ArrangeToolbar } from "../constellation/ArrangeToolbar";
+import { editor } from "../state/editor";
 import { ConstellationControls } from "../constellation/ConstellationControls";
 import { ConstellationView } from "../constellation/ConstellationView";
 import { useLyrics, type UseLyrics } from "../platform/lyrics";
@@ -70,7 +72,10 @@ export function LyricsScreen() {
         ) : lyr.lyrics && lyr.timeline ? (
           view === "constellation" ? (
             <View style={{ flex: 1 }}>
-              <ConstellationView track={track} lyrics={lyr.lyrics} timeline={lyr.timeline} editing={editing} onActiveLine={setCaption} />
+              <View style={{ flex: 1 }}>
+                <ConstellationView track={track} lyrics={lyr.lyrics} timeline={lyr.timeline} editing={editing} onActiveLine={setCaption} />
+              </View>
+              {editing ? <ArrangeToolbar onClose={() => setEditing(false)} /> : null}
               {/* Not shown (the view reveals words as they are sung), but kept for screen readers. */}
               <View pointerEvents="none" style={styles.caption}>
                 <Text numberOfLines={2} accessibilityLiveRegion="polite" style={styles.captionText}>
@@ -98,7 +103,7 @@ export function LyricsScreen() {
       </View>
 
       <TimingBar trackId={track.id} lyr={lyr} />
-      <ConstellationControls visible={controls} onClose={() => setControls(false)} trackId={track.id} editing={editing} onToggleEditing={setEditing} />
+      <ConstellationControls visible={controls} onClose={() => setControls(false)} trackId={track.id} editing={editing} onToggleEditing={(v) => (v && editor.begin(track.id), setEditing(v))} />
       <PasteLyrics visible={paste} onClose={() => setPaste(false)} onSave={(t) => (lyr.setOwn(t), setPaste(false))} />
     </View>
   );
