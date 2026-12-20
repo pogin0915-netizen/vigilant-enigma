@@ -62,6 +62,8 @@ export interface SettingsState {
   savedLayouts: Record<string, Composition>;
   /** Generative layout recipe applied to every song, or undefined. */
   /** Id of the theme in use: a built-in id or a key of customThemes. */
+  /** Keep detailed (debug) lines in the diagnostics log. */
+  verboseLogs: boolean;
   themeId: string;
   customThemes: Record<string, AppTheme>;
   recipe: Recipe | undefined;
@@ -104,6 +106,7 @@ export const settingsStore = createStore<SettingsState>({
   timingOffsets: {},
   compositions: {},
   savedLayouts: {},
+  verboseLogs: false,
   themeId: DEFAULT_THEME_ID,
   customThemes: {},
   recipe: undefined,
@@ -232,6 +235,7 @@ export function validateSettings(raw: unknown): Partial<SettingsState> | undefin
   if (r.timingOffsets && typeof r.timingOffsets === "object") out.timingOffsets = r.timingOffsets as SettingsState["timingOffsets"];
   if (r.compositions && typeof r.compositions === "object") out.compositions = sanitizeMap(r.compositions, sanitizeComposition);
   if (r.savedLayouts && typeof r.savedLayouts === "object") out.savedLayouts = sanitizeMap(r.savedLayouts, sanitizeComposition);
+  if (typeof r.verboseLogs === "boolean") out.verboseLogs = r.verboseLogs;
   if (typeof r.themeId === "string") out.themeId = r.themeId;
   if (r.customThemes && typeof r.customThemes === "object") {
     const ct: Record<string, AppTheme> = {};

@@ -35,3 +35,11 @@ Desktop: Electron 33, React 18, Vite, TS strict, vitest, electron-builder. Mobil
 - `core/perf/frameStats.ts` (measurement) and `core/perf/profiles.ts` (profiles, targets, quality governor) are pure and unit-tested.
 - The renderer feeds `mobile/src/platform/perfMeter.ts` (ring buffers; published about twice a second to a store). Settings and the optional overlay subscribe to that store, never to frames.
 - Renderer: per-phrase layouts and draw plans are cached and built one phrase ahead; frames are paced by the FPS target and throttled when idle; quality steps (2 full, 1 flat glows, 0 none) follow the governor and the profile.
+
+## Overhaul modules (all pure TypeScript in `src/core`, unit-tested)
+- `composition/`: a per-song arrangement (`types`), edit operations (`ops`), undo history (`history`), safe import/export (`serialize`), generative layouts (`generators`). The renderer pins words from the composition, applies size/rotation/hidden/extras/links, and a camera (zoom/pan) at draw time. Editor state (selection, history, clipboard) lives in `mobile/src/state/editor.ts`; positions are normalized to the safe area.
+- `motion/depth.ts`: depth, parallax, specks, sparks. Pure functions of time, so motion never depends on frame rate.
+- `lyrics/style.ts`: lyrics appearance and sync settings, easing, anticipation timings.
+- `theme/appTheme.ts`: theme model, derived palette, contrast check, import/export. `mobile/src/theme.ts` holds the live palette, `applyTheme`, and `themed()` lazy style sheets.
+- `discovery/`, `search/unified.ts`, `diag/log.ts`: local discovery, multi-source search with honest provider status, redacted debug log.
+- Rule that still holds: Spotify audio never drives visuals; SoundCloud and YouTube visual sync stay off until terms are verified; no timing is invented.

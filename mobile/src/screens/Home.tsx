@@ -1,6 +1,8 @@
+import { GENRE_NOTE, recommend, relatedArtists, similarTracks, type LibTrack } from "@sonora/core/discovery/discovery";
 import React, { useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { ensureNotificationPermission, getPlayer, playTracks, usePlayerState } from "../platform/player";
+import { debugLog } from "../platform/diag";
 import { scanDeviceAudio } from "../platform/scanner";
 import { library, libraryStore, type LibraryTrack } from "../state/library";
 import { nav } from "../state/nav";
@@ -22,6 +24,7 @@ export function ScanButton({ label = "Scan this device for music" }: { label?: s
           setMsg(undefined);
           const r = await scanDeviceAudio();
           setBusy(false);
+          debugLog.info("scan", r.ok ? `found ${r.tracks.length}, skipped ${r.skipped}` : `failed: ${r.message}`);
           if (r.ok) {
             library.setTracks(r.tracks);
             setMsg(`Found ${r.tracks.length} songs${r.skipped > 0 ? ` (${r.skipped} skipped: unsupported or zero length)` : ""}.`);
@@ -81,6 +84,11 @@ export function HomeScreen() {
     [lib.playCounts, byId],
   );
 
+  const signals = useMemo(() => ({ tracks: lib.tracks as LibTrack[], history: lib.history, playCounts: lib.playCounts, favorites: lib.favorites }), [lib.tracks, lib.history, lib.playCounts, lib.favorites]);
+  const suggested = useMemo(() => recommend(signals, Date.now(), 6), [signals]);
+  const likeCurrent = useMemo(() => (player.track ? similarTracks(player.track as LibTrack, signals, 8) : []), [player.track, signals]);
+  const related = useMemo(() => (player.track?.artists[0] ? relatedArtists(player.track.artists[0], signals, 5) : []), [player.track, signals]);
+
   if (lib.tracks.length === 0) {
     return (
       <ScrollView contentContainerStyle={{ paddingTop: space.xl }}>
@@ -126,6 +134,42 @@ export function HomeScreen() {
           <Shelf tracks={mostPlayed} onPlay={(i) => playTracks(mostPlayed, i)} />
         </Section>
       ) : null}
+      {suggested.length > 0 ? (
+        <Section title="Suggested for you">
+          <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
+            {suggested.map((x) => (
+              <Pressable key={x.track.id} onPress={() => playTracks(suggested.map((y) => y.track as LibraryTrack), suggested.indexOf(x))} accessibilityRole="button" accessibilityLabel={`Play ${x.track.title}. ${x.reason}`} style={{ flexDirection: "row", gap: space.md, alignItems: "center" }}>
+                <Artwork seed={x.track.id} label={x.track.title} size={44} />
+                <View style={{ flex: 1 }}>
+                  <Text numberOfLines={1} style={type.body}>
+                    {x.track.title}
+                  </Text>
+                  <Text numberOfLines={2} style={type.small}>
+                    {x.reason}
+                  </Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        </Section>
+      ) : null}
+      {likeCurrent.length > 0 && player.track ? (
+        <Section title={`Like “${player.track.title}”`}>
+          <Shelf tracks={likeCurrent.map((x) => x.track as LibraryTrack)} onPlay={(i) => playTracks(likeCurrent.map((x) => x.track as LibraryTrack), i)} />
+        </Section>
+      ) : null}
+      {related.length > 0 ? (
+        <Section title={`You often play with ${player.track?.artists[0] ?? ""}`}>
+          <View style={{ paddingHorizontal: space.lg, gap: 2 }}>
+            {related.map((r) => (
+              <Text key={r.artist} style={type.body}>
+                {r.artist} <Text style={type.small}>· {r.sessions} listening {r.sessions === 1 ? "session" : "sessions"}</Text>
+              </Text>
+            ))}
+            <Text style={type.tiny}>Based on your own listening history on this device.</Text>
+          </View>
+        </Section>
+      ) : null}
       <Section title="Recently added">
         <Shelf tracks={added} onPlay={(i) => playTracks(added, i)} />
       </Section>
@@ -140,6 +184,7 @@ export function HomeScreen() {
           </View>
         </Section>
       ) : null}
+      <Text style={[type.tiny, { paddingHorizontal: space.lg, marginBottom: space.md }]}>{GENRE_NOTE}</Text>
       <View style={{ paddingHorizontal: space.lg }}>
         <Button label="Shuffle all songs" icon="shuffle" onPress={() => {
           void ensureNotificationPermission();

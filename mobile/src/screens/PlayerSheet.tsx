@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, Dimensions, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, Dimensions, FlatList, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getPlayer, usePlayerState, usePosition } from "../platform/player";
 import { library, libraryStore } from "../state/library";

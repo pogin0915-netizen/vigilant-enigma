@@ -2,7 +2,7 @@ import { canUseConstellation, getCapabilities } from "@sonora/core/providers/cap
 import type { Lyrics, SyncLevel } from "@sonora/core/lyrics/types";
 import { EASING_BEZIER, fontFamilyFor, lineVisual, type LyricsStyle } from "@sonora/core/lyrics/style";
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Animated, Easing, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Animated, Easing, FlatList, Modal, Pressable, Text, TextInput, View } from "react-native";
 import { ArrangeToolbar } from "../constellation/ArrangeToolbar";
 import { editor } from "../state/editor";
 import { ConstellationControls } from "../constellation/ConstellationControls";

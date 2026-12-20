@@ -211,7 +211,7 @@ describe("history", () => {
     expect(canRedo(h)).toBe(false);
   });
   it("does not record no-op edits and caps its size", () => {
-    let h = newHistory({ a: 1 });
+    const h = newHistory({ a: 1 });
     const same = h.present;
     expect(commit(h, same)).toBe(h);
     let n = newHistory(0);

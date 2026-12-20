@@ -1,6 +1,6 @@
 import { LAYOUT_KINDS, type ConnectionDensity, type LayoutKind } from "@sonora/core/constellation/types";
 import React, { useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Modal, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
 import { BUILT_IN_PRESETS, DEFAULT_CONSTELLATION, settings, settingsStore, type ConstellationSettings } from "../state/settings";
 import { colors, radius, space, type, themed } from "../theme";
 import { useStore } from "../util/store";

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { FlatList, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { FlatList, Modal, Pressable, Text, View } from "react-native";
 import { getPlayer, playTracks } from "../platform/player";
 import { library, libraryStore, type LibraryTrack } from "../state/library";
 import { colors, radius, space, type, themed } from "../theme";

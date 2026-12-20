@@ -71,3 +71,15 @@ Audit first (`MOBILE_BASELINE.md`), then a micro-benchmark of the per-frame logi
 - `LyricsTimeline.stateOf` no longer scans the word array.
 
 Verified: 205/205 core tests, root and mobile `tsc`, Android bundle. **Not verified: any on-device frame rate or smoothness change.**
+
+## Overhaul, Phases 3 to 13 (one long batch, all mobile)
+
+- Phase 3: `core/lyrics/style.ts` (appearance, sync, easing, anticipation; tested), mobile wiring, `LyricsAppearance` panel. Adopted LRCLIB parallel lookup and a 30 minute negative cache for "not found" (never for network errors) from the parallel branch, after reading the code.
+- Phase 4: `core/composition/` (types, ops, history, serialize, generators; 39 tests): immutable edit operations, 100-step undo, camera math, sanitized import/export, 12 layout rules. Renderer reads the composition (pins, scale, rotation, hidden, extras, links, camera), editor state in `state/editor.ts`, toolbar `ArrangeToolbar`, `RecipeBuilder`.
+- Phase 5: `core/motion/depth.ts` (depth, parallax, specks, sparks; 9 tests) and renderer integration. The old "Sparks" toggle had no implementation until now.
+- Phase 6: `core/theme/appTheme.ts` (12 tests). The live palette is one object updated in place; style sheets are built lazily by `themed()` (replaced all `StyleSheet.create` calls) and the shell remounts on a theme change.
+- Phases 9, 10, 13: `core/discovery`, `core/search/unified`, `core/diag/log` (26 tests), Home sections, Search rewrite, Diagnostics screen.
+- Tooling: ESLint with typescript-eslint (`npm run lint`), CI `concurrency` so a new push cancels a running build.
+- Blocked items were not faked; see `MOBILE_OVERHAUL_PROGRESS.md`.
+
+Verified: 311/311 unit tests, ESLint, root and mobile `tsc`, Hermes bundle. **Not verified: anything on a device.**

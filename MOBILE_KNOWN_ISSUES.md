@@ -38,3 +38,19 @@
 - "Record time" in the performance readout is JavaScript-side only. GPU time, memory and CPU are not available to JavaScript; use `adb shell dumpsys meminfo app.sonora.mobile` or Android Studio.
 - The performance changes are unmeasured on a real device. If the app still feels laggy, switch the profile to Performance and send the numbers from Settings → Performance.
 - No ESLint config exists yet, so "lint" is TypeScript only.
+
+## Overhaul limits (honest list)
+- Nothing from the overhaul has run on a device. Expect bugs, especially in touch editing (pinch/drag), the depth mode and theme switching.
+- Theme switching remounts the app shell (a brief flash); the constellation canvas background is always black.
+- Touch editing: tapping selects; to select several turn on "Several". There is no marquee select. Rotated words are hit-tested by their unrotated box. Moving a word that belongs to a hidden or other phrase is not possible; edits apply to the phrase on screen.
+- Saved arrangements store words by id, so loading one made for a different song only affects words whose ids match.
+- Depth mode is a 2D illusion (parallax, size, brightness), not real 3D. It pauses when playback stops unless specks or the glow are on.
+- Pop size is limited to 3x because the Growth layout reserves room for that.
+- Custom font files are not supported (React Native on Android here uses system families). Word spacing is emulated with extra spaces. Scroll speed can only be instant or smooth.
+- Lyrics offset sign: positive shows lyrics later. Per-song offset adds to the global one.
+- Discovery is simple counting on titles, artists, albums, folders and your play history. No genre (no tag reading). "You often play with" needs several listening sessions.
+- Search: only music on this device is searchable. Spotify, SoundCloud and YouTube Music are shown as unavailable with the reason.
+- Diagnostics log is in memory only (last 300 lines, secrets removed); it is lost when the app closes.
+- Settings import accepts only exported Sonora settings and ignores everything else; large arrangement libraries can make the export long.
+- Blocked: audio visualizer, EQ/crossfade/ReplayGain, playback speed, home-screen widgets, display refresh-rate request, tag/artwork reading (see `MOBILE_OVERHAUL_PROGRESS.md`).
+- Lint is syntax-level (typescript-eslint recommended); it does not run in the APK workflow.

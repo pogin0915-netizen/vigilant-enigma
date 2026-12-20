@@ -993,10 +993,6 @@ function PerfOverlay({ target, profile }: { target: FpsTarget; profile: PerfProf
 }
 const OVERLAY_TEXT = { color: "#d8e0ff", fontSize: 10, fontVariant: ["tabular-nums" as const] };
 
-function clamp01(p: { x: number; y: number }): { x: number; y: number } {
-  return { x: Math.min(1, Math.max(0, p.x)), y: Math.min(1, Math.max(0, p.y)) };
-}
-
 /** Draw `text` in the lit color, visible only inside [clipLeft, clipLeft + clipWidth] so the fill sweeps across the word. */
 function drawLit(canvas: SkCanvas, paint: SkPaint, lit: Rgba, text: string, textX: number, baseline: number, font: SkFont, clipLeft: number, clipWidth: number, fs: number, alpha: number): void {
   canvas.save();

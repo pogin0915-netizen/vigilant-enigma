@@ -1,6 +1,6 @@
 import { DEFAULT_RECIPE, RULES, exportRecipe, importRecipe, randomRecipe, sanitizeRecipe, type CombineMode, type Recipe, type RuleId } from "@sonora/core/composition/generators";
 import React, { useState } from "react";
-import { Modal, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Modal, Pressable, ScrollView, Share, Switch, Text, TextInput, View } from "react-native";
 import { settings, settingsStore } from "../state/settings";
 import { colors, radius, space, type, themed } from "../theme";
 import { useStore } from "../util/store";

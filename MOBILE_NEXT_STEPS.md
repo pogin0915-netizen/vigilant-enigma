@@ -33,3 +33,12 @@ Record results and only then move statuses to VERIFIED.
 
 ## After installing the overhaul build
 Open Settings → Performance, pick a profile and target, play a song with the constellation view for 20 seconds, then read "Measured on this phone". Turn on the live readout to watch it on the constellation. Send those numbers (drawn fps, 1% low, display Hz, draw ms, dropped %).
+
+## After installing the full overhaul build (new things to try)
+1. Lyrics tab, constellation, wand icon: change pop size, floating specks, turn on Depth. Watch for stutter and report the numbers from Settings, Performance.
+2. Same screen: turn on "Arrange words". Tap a word, drag it, use two fingers to zoom and pan. Try Bigger, Turn, Copy and Paste, Align, Grid and Snap, Undo.
+3. Toolbar, Layouts: build a recipe, tap Surprise me, save it, restart the app and check it persisted.
+4. Settings, Themes: pick Paper (light), make your own, export and re-import it.
+5. Search: try the Filters; confirm Spotify, SoundCloud and YouTube show as unavailable with a reason.
+6. Settings, Diagnostics and data: open the log, share it if anything looks wrong.
+Report what broke; do not trust any "IMPLEMENTED" until you have seen it work.

@@ -12,6 +12,7 @@ import { colors, radius, space, type } from "../theme";
 import { useStore } from "../util/store";
 import { Button, Chip, Section } from "../ui/kit";
 import { LyricsAppearance } from "./LyricsAppearance";
+import { Diagnostics } from "./Diagnostics";
 import { ThemeStudio } from "./ThemeStudio";
 import { ScanButton } from "./Home";
 
@@ -72,6 +73,10 @@ export function SettingsScreen() {
           />
           <Text style={type.tiny}>Lyrics are looked up on LRCLIB (lrclib.net).</Text>
         </View>
+      </Section>
+
+      <Section title="Diagnostics and data">
+        <Diagnostics />
       </Section>
 
       <Section title="Themes">

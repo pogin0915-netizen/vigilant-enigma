@@ -10,6 +10,10 @@ on:
     branches: [main]
     paths: ["mobile/**", "src/core/**", ".github/workflows/android.yml"]
 
+concurrency:
+  group: android-apk
+  cancel-in-progress: true   # a newer push replaces a build that is still running
+
 permissions:
   contents: write   # lets the failure step publish its log to the ci-logs branch
 

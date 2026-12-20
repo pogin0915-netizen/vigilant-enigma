@@ -6,7 +6,7 @@ A music player with a constellation lyrics view: every word is a glowing node, l
 - `src/core/`: shared pure-TypeScript core (playback queue, lyrics parsing and matching, constellation layouts).
 - `electron/`: desktop app foundation (no UI yet).
 
-Status: code complete for Android, but never run on a device. Read `MOBILE_STATUS.md` and `MOBILE_KNOWN_ISSUES.md` before relying on anything.
+Status: Android app plus a large overhaul (performance engine, lyrics appearance, arrangement editor, themes, search, diagnostics). Written and unit-tested, but never run on a device. Some features are blocked by missing native modules and are listed honestly in `MOBILE_OVERHAUL_PROGRESS.md`. Read `MOBILE_STATUS.md` and `MOBILE_KNOWN_ISSUES.md` before relying on anything.
 
 ## Get an APK
 The "Android APK" workflow (`.github/workflows/android.yml`) builds on every push to `main`, or run it by hand from the Actions tab.

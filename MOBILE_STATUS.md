@@ -46,4 +46,4 @@ See `MOBILE_ROADMAP.md` for the per-item list.
 See `mobile/README.md`. Shortest route: push the repo to GitHub and run the "Android APK" workflow (`.github/workflows/android.yml`), which uploads debug and release APKs as an artifact.
 
 ## Overhaul status
-See `MOBILE_OVERHAUL_PROGRESS.md` (phase table) and `MOBILE_BASELINE.md` (audit). Phases 0 and 1 are partly done; phases 2 to 13 are mostly not started. Core tests: 205 pass.
+See `MOBILE_OVERHAUL_PROGRESS.md` (phase table) and `MOBILE_BASELINE.md` (audit). Phases 0 to 6, 9, 10, 13 and 15 are implemented in code; 7, 11, 12 and parts of 1 and 8 are BLOCKED by missing native modules or APIs (stated per phase). Core tests: 311 pass, ESLint and both typechecks clean, Android bundle builds. **Nothing has been run on a device.**

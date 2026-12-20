@@ -10,6 +10,7 @@ import { LyricsTimeline } from "@sonora/core/lyrics/timeline";
 import type { Lyrics } from "@sonora/core/lyrics/types";
 import type { Track } from "@sonora/core/providers/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { debugLog } from "./diag";
 import { settingsStore } from "../state/settings";
 import { useStore } from "../util/store";
 
@@ -118,12 +119,14 @@ export function useLyrics(track: Track | undefined): UseLyrics {
         .find(queryFor(t), { refresh })
         .then((o) => {
           if (mine !== seq.current) return;
+          debugLog.info("lyrics", `${t.title}: ${o.kind}${o.kind === "found" ? ` (${o.lyrics.syncLevel}, ${o.lyrics.source.provider}${o.fromCache ? ", cached" : ""})` : ""}`);
           if (o.kind === "found") setLoad({ state: "ready", lyrics: o.lyrics, confidence: o.confidence, fromCache: o.fromCache, manual: o.manual });
           else if (o.kind === "needs-selection") setLoad({ state: "choose", outcome: o });
           else if (o.kind === "instrumental") setLoad({ state: "instrumental" });
           else setLoad({ state: "none", errors: o.providerErrors });
         })
         .catch((e: unknown) => {
+          debugLog.error("lyrics", `${t.title}: ${e instanceof Error ? e.message : String(e)}`);
           if (mine === seq.current) setLoad({ state: "none", errors: [e instanceof Error ? e.message : String(e)] });
         });
     },

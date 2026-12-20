@@ -39,3 +39,14 @@ Statuses: NOT STARTED · IMPLEMENTED (code exists and compiles, not run on a dev
 - Per-track presets, tag/ID3 reading, real artwork: NOT STARTED
 - CI APK build (GitHub Actions): IMPLEMENTED, never run
 - Gradle build, APK: BLOCKED in this environment
+
+## Overhaul additions (code exists; none device-tested)
+- Performance profiles, FPS targets, measurement, adaptive quality: IMPLEMENTED
+- Lyrics appearance, sync offsets, anticipation, caching: IMPLEMENTED
+- Arrangement editor (move, resize, rotate, group, connect, align, grid, zoom/pan, undo/redo, named layouts, import/export): IMPLEMENTED
+- Generative layout recipes (12 rules): IMPLEMENTED
+- Depth (3D-inspired) mode, specks, sparks, pop size: IMPLEMENTED
+- Themes studio: IMPLEMENTED
+- Local discovery and unified search architecture: IMPLEMENTED (streaming sources unavailable)
+- Diagnostics, debug log, cache management, settings export/import: IMPLEMENTED
+- Display refresh-rate request, audio visualizer, widgets, EQ/crossfade/ReplayGain, playback speed: BLOCKED (native module or API missing)
