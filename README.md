@@ -13,3 +13,7 @@ The "Android APK" workflow (`.github/workflows/android.yml`) builds on every pus
 When it finishes, the APKs are in the run's **Artifacts** (`sonora-android-apks`) and on the `apk` branch.
 If the build fails, the error log is written to the run Summary and to the `ci-logs` branch.
 APKs are arm64-v8a only. The release APK is signed with a generated debug key: fine for sideloading, not for the Play Store.
+
+
+## Windows app
+The Windows version lives in `src/app/` and `electron/`. Status and how to download a build: `DESKTOP_STATUS.md`. Build locally with `npm ci && npm run dist:win` on Windows.

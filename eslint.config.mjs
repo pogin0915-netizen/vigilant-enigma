@@ -5,7 +5,7 @@ export default tseslint.config(
   { ignores: ["**/node_modules/**", "dist/**", "dist-electron/**", "release/**", "mobile/android/**", "mobile/ios/**", "mobile/.expo/**", "src/renderer/**", "src/main/**", "tools/**"] },
   ...tseslint.configs.recommended,
   {
-    files: ["src/core/**/*.ts", "mobile/src/**/*.{ts,tsx}", "tests/**/*.ts"],
+    files: ["src/**/*.{ts,tsx}", "electron/**/*.ts", "mobile/src/**/*.{ts,tsx}", "tests/**/*.ts"],
     rules: {
       "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" }],
       "@typescript-eslint/no-explicit-any": "warn",

@@ -20,3 +20,6 @@
 
 ## Session 1 (continued) — Android port
 Added the shared lyrics and constellation core (+134 tests, 155 total), the Expo app in `mobile/`, a GitHub Actions APK workflow and the MOBILE_* docs. Details and decisions are in `MOBILE_DEVELOPMENT_LOG.md`. No Android SDK was available, so no APK was built and nothing ran on a device.
+
+## 2026-12-21: Windows app
+Built the desktop renderer and filled in the Electron shell (library scan, `sonora-media://` file serving with ranges, lyrics HTTP through the main process). Moved constellation and performance settings into `src/core/settings/constellation.ts` so both apps share them (phone settings now re-export them; stored phone settings are validated strictly). Added `growthMaxFontSize` to the layout input (phones keep 20). Details and what is unverified: `DESKTOP_STATUS.md`.

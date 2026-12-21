@@ -1,8 +1,8 @@
 {
   "name": "sonora",
   "productName": "Sonora",
-  "version": "0.1.0",
-  "description": "Desktop music player with a constellation lyrics experience",
+  "version": "0.2.0",
+  "description": "Music player with a constellation lyrics experience (desktop)",
   "main": "dist-electron/main.js",
   "private": true,
   "scripts": {
@@ -15,11 +15,10 @@
     "test": "vitest run",
     "check": "npm run typecheck && npm run lint && npm test && npm run build:renderer",
     "dist:win": "npm run build && electron-builder --win nsis portable",
-    "lint": "eslint src/core mobile/src tests"
+    "lint": "eslint src electron mobile/src tests"
   },
   "dependencies": {
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "music-metadata": "7.14.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
@@ -29,6 +28,8 @@
     "electron": "^33.2.0",
     "electron-builder": "^25.1.8",
     "eslint": "^9.39.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "typescript": "^5.6.3",
     "typescript-eslint": "^8.76.0",
     "vite": "^5.4.11",
@@ -47,13 +48,28 @@
     ],
     "win": {
       "target": [
-        "nsis",
-        "portable"
-      ]
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Sonora-${version}-${arch}-setup.${ext}"
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Sonora-${version}-${arch}-setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "Sonora-${version}-${arch}-portable.${ext}"
     }
   }
 }

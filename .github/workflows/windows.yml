@@ -1,0 +1,61 @@
+name: Windows app
+
+# Builds the Sonora desktop app for Windows (installer and portable .exe) and publishes it to a GitHub Release
+# named "pc-latest", which always holds the newest build. Nothing here needs secrets: the app is not code-signed,
+# so Windows SmartScreen will say "unknown publisher" the first time (More info > Run anyway).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["src/**", "electron/**", "index.html", "vite.config.ts", "package.json", "package-lock.json", "tsconfig*.json", ".github/workflows/windows.yml"]
+
+concurrency:
+  group: windows-app
+  cancel-in-progress: true
+
+permissions:
+  contents: write   # lets the last step create or update the pc-latest release
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Tests, type checks and lint
+        run: |
+          npx vitest run
+          npm run typecheck
+          npm run lint
+
+      - name: Build the installer and the portable app
+        run: npm run dist:win -- --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: List what was built
+        shell: bash
+        run: ls -la release/*.exe && sha256sum release/*.exe | tee release/SHA256SUMS.txt
+
+      - name: Publish to the pc-latest release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="Built from commit ${GITHUB_SHA::7}. Not code-signed: Windows may show 'Windows protected your PC'; choose More info, then Run anyway."
+          if gh release view pc-latest >/dev/null 2>&1; then
+            gh release delete-asset pc-latest -y $(gh release view pc-latest --json assets -q '.assets[].name') 2>/dev/null || true
+            gh release edit pc-latest --notes "$notes"
+          else
+            gh release create pc-latest --title "Sonora for Windows (latest)" --notes "$notes" --target "$GITHUB_SHA"
+          fi
+          gh release upload pc-latest release/*.exe release/SHA256SUMS.txt --clobber

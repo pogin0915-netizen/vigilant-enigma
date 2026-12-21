@@ -1,6 +1,3 @@
-import { clampBorder, DEFAULT_BORDER } from "@sonora/core/motion/borderLight";
-import type { ConnectionDensity, LayoutKind } from "@sonora/core/constellation/types";
-import { isFpsTarget, isProfile, type FpsTarget, type PerfProfile } from "@sonora/core/perf/profiles";
 import { DEFAULT_LYRICS_STYLE, DEFAULT_SYNC, sanitizeLyricsStyle, sanitizeSync, type LyricsStyle, type SyncSettings } from "@sonora/core/lyrics/style";
 import type { Composition } from "@sonora/core/composition/types";
 import { sanitizeComposition } from "@sonora/core/composition/serialize";
@@ -9,49 +6,11 @@ import { DEFAULT_MOTION, sanitizeMotion, type MotionSettings } from "@sonora/cor
 import { DEFAULT_THEME_ID, sanitizeTheme, type AppTheme } from "@sonora/core/theme/appTheme";
 import { createStore, persistStore } from "../util/store";
 
-export interface PerfSettings {
-  profile: PerfProfile;
-  /** A request, not a guarantee: the display decides what can actually be shown. */
-  targetFps: FpsTarget;
-  /** Show the live frame-time readout on top of the constellation. */
-  overlay: boolean;
-}
+import { BUILT_IN_PRESETS, DEFAULT_CONSTELLATION, DEFAULT_PERF, sanitizeConstellation, sanitizePerf, type ConstellationSettings, type PerfSettings, type Preset } from "@sonora/core/settings/constellation";
 
-export const DEFAULT_PERF: PerfSettings = { profile: "balanced", targetFps: "auto", overlay: false };
-
-export interface ConstellationSettings {
-  layout: LayoutKind;
-  density: ConnectionDensity;
-  /** Accent color of lit words and connections. */
-  color: string;
-  glow: number; // 0..2
-  /** Speed of ambient motion and light travel. 0 freezes decorative motion (lyric timing is unaffected). */
-  animationSpeed: number; // 0..2
-  fontScale: number; // 0.6..1.6
-  starfield: boolean;
-  particles: boolean;
-  edgeGlow: boolean;
-  /** "line" is a light that runs around the screen edge; "glow" is the older soft edge gradient. */
-  edgeStyle: "line" | "glow";
-  /** Border light (edgeStyle "line"); see core/motion/borderLight. Beat = lyric word onsets, not audio. */
-  borderIntensity: number;
-  borderTail: number;
-  borderJump: number;
-  borderSpeed: number;
-  borderWidth: number;
-  /** Time a sung word takes to shrink from big to its small resting size, ms. */
-  pastFadeMs: number;
-  /** How far the screen-edge glow reaches into the screen, as a multiple of the normal width (0.3..3). */
-  edgeReach: number;
-  /** How far a connection line may reach, as a share of the screen diagonal (0.15..1; 1 = no limit). */
-  lineReach: number;
-}
-
-export interface Preset {
-  id: string;
-  name: string;
-  settings: ConstellationSettings;
-}
+// Re-exported so the rest of the phone app keeps importing them from here.
+export { BUILT_IN_PRESETS, DEFAULT_CONSTELLATION, DEFAULT_PERF };
+export type { ConstellationSettings, PerfSettings, Preset };
 
 export interface SettingsState {
   constellation: ConstellationSettings;
@@ -82,36 +41,6 @@ export interface SettingsState {
   recipe: Recipe | undefined;
   savedRecipes: Record<string, Recipe>;
 }
-
-export const DEFAULT_CONSTELLATION: ConstellationSettings = {
-  layout: "growth",
-  density: "normal",
-  color: "#e6d3a3",
-  glow: 1,
-  animationSpeed: 1,
-  fontScale: 1,
-  starfield: false,
-  particles: false,
-  edgeGlow: true,
-  edgeStyle: "line",
-  borderIntensity: DEFAULT_BORDER.intensity,
-  borderTail: DEFAULT_BORDER.tail,
-  borderJump: DEFAULT_BORDER.jump,
-  borderSpeed: DEFAULT_BORDER.speed,
-  borderWidth: DEFAULT_BORDER.width,
-  pastFadeMs: 700,
-  edgeReach: 1,
-  lineReach: 1,
-};
-
-export const BUILT_IN_PRESETS: Preset[] = [
-  { id: "gold", name: "Gold", settings: { ...DEFAULT_CONSTELLATION } },
-  { id: "aurora", name: "Aurora", settings: { ...DEFAULT_CONSTELLATION, color: "#7fe3c4", glow: 1.2 } },
-  { id: "ember", name: "Ember", settings: { ...DEFAULT_CONSTELLATION, color: "#ffb36b", density: "dense", glow: 1.3 } },
-  { id: "mono", name: "Mono", settings: { ...DEFAULT_CONSTELLATION, color: "#ffffff", density: "sparse", edgeGlow: false, glow: 0.7 } },
-  { id: "neon", name: "Neon", settings: { ...DEFAULT_CONSTELLATION, color: "#ff6bd6", density: "dense", glow: 1.6 } },
-  { id: "night-sky", name: "Night sky", settings: { ...DEFAULT_CONSTELLATION, color: "#8fb0ff", layout: "classic", starfield: true, particles: true } },
-];
 
 export const settingsStore = createStore<SettingsState>({
   constellation: DEFAULT_CONSTELLATION,
@@ -236,19 +165,8 @@ export function validateSettings(raw: unknown): Partial<SettingsState> | undefin
   if (!raw || typeof raw !== "object") return undefined;
   const r = raw as Record<string, unknown>;
   const out: Partial<SettingsState> = {};
-  if (r.constellation && typeof r.constellation === "object") {
-    const c = r.constellation as Partial<ConstellationSettings>;
-    const b = clampBorder({ intensity: c.borderIntensity, tail: c.borderTail, jump: c.borderJump, speed: c.borderSpeed, width: c.borderWidth });
-    out.constellation = { ...DEFAULT_CONSTELLATION, ...c, edgeStyle: c.edgeStyle === "glow" ? "glow" : "line", borderIntensity: b.intensity, borderTail: b.tail, borderJump: b.jump, borderSpeed: b.speed, borderWidth: b.width };
-  }
-  if (r.perf && typeof r.perf === "object") {
-    const p = r.perf as Partial<PerfSettings>;
-    out.perf = {
-      profile: isProfile(p.profile) ? p.profile : DEFAULT_PERF.profile,
-      targetFps: isFpsTarget(p.targetFps) ? p.targetFps : DEFAULT_PERF.targetFps,
-      overlay: typeof p.overlay === "boolean" ? p.overlay : DEFAULT_PERF.overlay,
-    };
-  }
+  if (r.constellation && typeof r.constellation === "object") out.constellation = sanitizeConstellation(r.constellation);
+  if (r.perf && typeof r.perf === "object") out.perf = sanitizePerf(r.perf);
   if (r.lyricsStyle) out.lyricsStyle = sanitizeLyricsStyle(r.lyricsStyle);
   if (r.sync) out.sync = sanitizeSync(r.sync);
   if (r.motion) out.motion = sanitizeMotion(r.motion);

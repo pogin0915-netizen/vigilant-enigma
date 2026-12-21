@@ -21,10 +21,10 @@ export const starRadius = (fs: number): number => fs * 0.32;
 const DEFAULT_SAFE = { top: 44, right: 22, bottom: 44, left: 22 };
 const approxMeasure = (text: string, fs: number): number => text.length * fs * 0.56;
 
-export function growthFontSize(width: number, height: number, safe = DEFAULT_SAFE, fontScale = 1): number {
+export function growthFontSize(width: number, height: number, safe = DEFAULT_SAFE, fontScale = 1, cap = 20): number {
   const W = Math.max(1, width - safe.left - safe.right);
   const H = Math.max(1, height - safe.top - safe.bottom);
-  return Math.min(20, Math.max(10, Math.min(W, H) * 0.036 * fontScale));
+  return Math.min(cap, Math.max(10, Math.min(W, H) * 0.036 * fontScale));
 }
 
 /**
@@ -34,7 +34,7 @@ export function growthFontSize(width: number, height: number, safe = DEFAULT_SAF
 export function layoutGrowth(input: LayoutInput): LayoutResult {
   const safe = input.safe ?? DEFAULT_SAFE;
   const minFs = input.minFontSize ?? 10;
-  const start = growthFontSize(input.width, input.height, safe, input.fontScale ?? 1);
+  const start = growthFontSize(input.width, input.height, safe, input.fontScale ?? 1, input.growthMaxFontSize ?? 20);
   let best: LayoutResult | undefined;
   for (let fs = Math.max(minFs, start); ; fs = Math.max(minFs, fs * 0.9)) {
     const r = layoutGrowthAt(input, fs);

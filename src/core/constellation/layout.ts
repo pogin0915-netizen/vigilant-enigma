@@ -22,6 +22,8 @@ export interface LayoutInput {
   locked?: ReadonlySet<string>;
   minFontSize?: number;
   maxFontSize?: number;
+  /** Largest resting font size of the Growth layout (default 20, right for phones; a desktop window can allow more). */
+  growthMaxFontSize?: number;
   /** Connection density; used by the growth layout, which builds its own connections. */
   density?: ConnectionDensity;
 }

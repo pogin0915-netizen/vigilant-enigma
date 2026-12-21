@@ -3,7 +3,7 @@
 Last updated: 2026-12-17 (session 1, continued)
 
 Sonora has two targets sharing one pure-TypeScript core:
-- **Desktop (Electron)**: foundation only. No renderer or UI yet. Not launched.
+- **Desktop (Electron, Windows)**: app written (library, playback, lyrics, constellation, border light, settings). Not launched yet; see `DESKTOP_STATUS.md`.
 - **Android (Expo / React Native)**: app code complete in `mobile/`. Not run on a device. See `MOBILE_STATUS.md`.
 
 ## Origin

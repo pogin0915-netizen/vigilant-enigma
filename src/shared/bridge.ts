@@ -4,6 +4,13 @@ export interface SonoraBridge {
   toggleFullscreen(): Promise<boolean>;
   setAlwaysOnTop(value: boolean): Promise<boolean>;
   openExternal(url: string): Promise<boolean>;
+  libraryLoad(): Promise<unknown>;
+  libraryAddFolder(): Promise<unknown>;
+  libraryRemoveFolder(dir: string): Promise<unknown>;
+  libraryRescan(): Promise<unknown>;
+  onLibraryProgress(fn: (p: { done: number; total: number }) => void): () => void;
+  coverFor(id: string): Promise<string | null>;
+  httpGet(url: string, headers?: Record<string, string>): Promise<{ ok: boolean; status: number; text: string }>;
 }
 
 declare global {
