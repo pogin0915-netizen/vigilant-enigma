@@ -50,10 +50,23 @@ const fetchLike: FetchLike = async (url, init) => {
   return fetch(url, { ...(init?.headers ? { headers: init.headers } : {}), ...(init?.signal ? { signal: init.signal } : {}) });
 };
 
+// The shell only contacts the public lyrics server, plus one custom server if the person set one here.
+{
+  const send = () => void getBridge()?.setLyricsServer(settingsStore.get().lrclibUrl);
+  send();
+  let last = settingsStore.get().lrclibUrl;
+  settingsStore.subscribe(() => {
+    if (settingsStore.get().lrclibUrl !== last) {
+      last = settingsStore.get().lrclibUrl;
+      send();
+    }
+  });
+}
+
 export const lyricsService = new LyricsService([new LrclibProvider(fetchLike, undefined, () => settingsStore.get().lrclibUrl || undefined)], new LocalLyricsStore());
 
 export function queryFor(t: Track): TrackQuery {
-  return { title: t.title, artist: t.artists[0] ?? "", durationMs: t.durationMs, ...(t.album ? { album: t.album } : {}) };
+  return { title: t.title, artist: t.artists[0] ?? "", durationMs: t.fullDurationMs ?? t.durationMs, ...(t.album ? { album: t.album } : {}) };
 }
 
 export type LyricsLoad =

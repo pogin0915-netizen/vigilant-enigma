@@ -10,6 +10,7 @@ import { perfStore } from "../perfMeter";
 import { settings, settingsStore, DEFAULT_SETTINGS } from "../settings";
 import { useStore } from "../store";
 import { ChoiceRow, Row, Section, SliderRow, ToggleRow } from "../ui";
+import { AudioPanel, IntegrationsPanel, LookPanel, UpdatesPanel } from "./SettingsPanels";
 
 const LAYOUT_LABEL: Record<LayoutKind, string> = { growth: "Growth", classic: "Classic", galaxy: "Galaxy", neural: "Neural", orbital: "Orbital", organic: "Organic", radial: "Radial", minimal: "Minimal", freeform: "Freeform" };
 const DENSITIES: readonly ConnectionDensity[] = ["sparse", "normal", "dense"];
@@ -70,6 +71,11 @@ export function SettingsScreen() {
             if (t) set({ color: t.constellationColor });
           }} />
         </Section>
+
+        <LookPanel />
+        <IntegrationsPanel />
+        <UpdatesPanel />
+        <AudioPanel />
 
         <Section title="Constellation">
           <Row label="Looks">

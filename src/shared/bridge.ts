@@ -1,3 +1,31 @@
+export interface UpdateState {
+  supported: boolean;
+  reason?: string;
+  status: "idle" | "checking" | "available" | "not-available" | "downloading" | "downloaded" | "error";
+  currentVersion: string;
+  latestVersion?: string;
+  releaseNotes?: string;
+  progressPercent?: number;
+  lastCheckedAt?: number;
+  error?: string;
+  prefs: { autoCheck: boolean; autoDownload: boolean };
+}
+
+export interface VaultStatus {
+  id: "youtube" | "spotify";
+  configured: boolean;
+  masked?: string;
+  savedAt?: number;
+  lastOkAt?: number;
+  lastError?: string;
+  lastErrorAt?: number;
+  signedIn?: boolean;
+  accountName?: string;
+  encryptionAvailable: boolean;
+}
+
+export type ProviderResponse = { ok: true; data: unknown } | { ok: false; status: number; error: string };
+
 /** Typed view of the API exposed by electron/preload.ts. */
 export interface SonoraBridge {
   getVersion(): Promise<string | null>;
@@ -11,6 +39,22 @@ export interface SonoraBridge {
   onLibraryProgress(fn: (p: { done: number; total: number }) => void): () => void;
   coverFor(id: string): Promise<string | null>;
   httpGet(url: string, headers?: Record<string, string>): Promise<{ ok: boolean; status: number; text: string }>;
+  storeLoad(name: string): Promise<string | null>;
+  storeSave(name: string, text: string): Promise<boolean>;
+  setLyricsServer(url: string): Promise<boolean>;
+  updateState(): Promise<UpdateState | null>;
+  updateCheck(): Promise<UpdateState | null>;
+  updateDownload(): Promise<UpdateState | null>;
+  updateInstall(): Promise<boolean>;
+  updatePrefs(prefs: { autoCheck?: boolean; autoDownload?: boolean }): Promise<UpdateState | null>;
+  onUpdate(fn: (state: UpdateState) => void): () => void;
+  vaultList(): Promise<VaultStatus[] | null>;
+  vaultSave(id: "youtube" | "spotify", value: string): Promise<{ ok: boolean; error?: string; tested?: boolean; message?: string }>;
+  vaultRemove(id: "youtube" | "spotify"): Promise<boolean>;
+  vaultTest(id: "youtube" | "spotify"): Promise<{ ok: boolean; message: string }>;
+  spotifyConnect(): Promise<{ ok: boolean; error?: string }>;
+  spotifyDisconnect(): Promise<boolean>;
+  providerSearch(provider: "deezer" | "youtube" | "spotify", query: string): Promise<ProviderResponse>;
 }
 
 declare global {

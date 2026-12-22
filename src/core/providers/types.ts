@@ -1,4 +1,4 @@
-export type ProviderId = "local" | "spotify" | "soundcloud" | "youtube";
+export type ProviderId = "local" | "spotify" | "soundcloud" | "youtube" | "deezer";
 
 /**
  * Whether a provider's terms allow driving synchronized lyric visuals
@@ -36,6 +36,11 @@ export interface Track {
   externalUrl?: string;
   /** Playable location for local files (file:// or content:// URI). */
   uri?: string;
+  /** The playable audio is only a short preview (Deezer: 30 seconds), not the full song. */
+  previewOnly?: boolean;
+  /** Length of the full song when `durationMs` is only the preview. */
+  fullDurationMs?: number;
+  explicit?: boolean;
 }
 
 export function makeTrackId(provider: ProviderId, providerTrackId: string): string {

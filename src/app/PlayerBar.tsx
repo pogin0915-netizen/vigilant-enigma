@@ -1,5 +1,7 @@
-import { getBridge } from "@/shared/bridge";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { favorites, favoritesStore } from "./collections";
+import { useCover } from "./cover";
+import { go, navStore, toggleQueue } from "./nav";
 import { engine, usePlayback } from "./player";
 import { settings, settingsStore } from "./settings";
 import { useStore } from "./store";
@@ -30,19 +32,10 @@ export function PlayerBar() {
   const s = useStore(settingsStore);
   const pos = useClockMs();
   const track = pb.track;
-  const [cover, setCover] = useState<string | null>(null);
+  const cover = useCover(track);
+  const favs = useStore(favoritesStore).tracks;
+  const queueOpen = useStore(navStore).queueOpen;
   const [scrub, setScrub] = useState<number | undefined>(undefined);
-  const seq = useRef(0);
-
-  useEffect(() => {
-    const mine = ++seq.current;
-    setCover(null);
-    const b = getBridge();
-    if (!track || !b) return;
-    void b.coverFor(track.providerTrackId).then((c) => {
-      if (mine === seq.current) setCover(c);
-    });
-  }, [track?.id]);
 
   const playing = pb.status === "playing" || pb.status === "buffering";
   const dur = track?.durationMs ?? 0;
@@ -51,7 +44,7 @@ export function PlayerBar() {
 
   return (
     <footer className="player" aria-label="Player">
-      <div className="now">
+      <div className="now" role="button" tabIndex={0} title="Open Now Playing" onClick={() => track && go("nowplaying")} onKeyDown={(e) => e.key === "Enter" && track && go("nowplaying")}>
         <div className="cover">{cover ? <img src={cover} alt="" /> : <span>♪</span>}</div>
         <div className="now-text">
           <strong title={track?.title}>{track?.title ?? "Nothing playing"}</strong>
@@ -102,6 +95,14 @@ export function PlayerBar() {
         </div>
       </div>
       <div className="volume">
+        {track ? (
+          <button type="button" className={`icon sm ${favorites.has(favs, track) ? "lit" : ""}`} aria-label={favorites.has(favs, track) ? "Remove from favorites" : "Add to favorites"} aria-pressed={favorites.has(favs, track)} onClick={() => favorites.toggle(track)}>
+            <Icon name={favorites.has(favs, track) ? "heart-on" : "heart"} />
+          </button>
+        ) : null}
+        <button type="button" className={`icon sm ${queueOpen ? "lit" : ""}`} aria-label="Queue" aria-pressed={queueOpen} title="Queue" onClick={toggleQueue}>
+          <Icon name="queue" />
+        </button>
         <Icon name="volume" />
         <input
           type="range"

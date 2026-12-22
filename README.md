@@ -16,4 +16,4 @@ APKs are arm64-v8a only. The release APK is signed with a generated debug key: f
 
 
 ## Windows app
-The Windows version lives in `src/app/` and `electron/`. Status and how to download a build: `DESKTOP_STATUS.md`. Build locally with `npm ci && npm run dist:win` on Windows.
+The Windows version lives in `src/app/` and `electron/`. Status (what works, what is unverified) and how to download a build: `DESKTOP_STATUS.md`. Newest build: https://github.com/pogin0915-netizen/vigilant-enigma/releases/tag/pc-latest Build locally with `npm ci && npm run dist:win` on Windows.

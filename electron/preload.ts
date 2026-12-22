@@ -14,6 +14,22 @@ const CH = {
   libraryProgress: "sonora:library:progress",
   coverFor: "sonora:library:cover",
   httpGet: "sonora:http:get",
+  storeLoad: "sonora:store:load",
+  storeSave: "sonora:store:save",
+  updateState: "sonora:update:state",
+  updateCheck: "sonora:update:check",
+  updateDownload: "sonora:update:download",
+  updateInstall: "sonora:update:install",
+  updatePrefs: "sonora:update:prefs",
+  updateEvent: "sonora:update:event",
+  vaultList: "sonora:vault:list",
+  vaultSave: "sonora:vault:save",
+  vaultRemove: "sonora:vault:remove",
+  vaultTest: "sonora:vault:test",
+  spotifyConnect: "sonora:spotify:connect",
+  spotifyDisconnect: "sonora:spotify:disconnect",
+  providerSearch: "sonora:provider:search",
+  setLyricsServer: "sonora:lyrics:set-server",
 } as const;
 
 const api = {
@@ -32,6 +48,26 @@ const api = {
   },
   coverFor: (id: string): Promise<string | null> => ipcRenderer.invoke(CH.coverFor, id),
   httpGet: (url: string, headers?: Record<string, string>): Promise<{ ok: boolean; status: number; text: string }> => ipcRenderer.invoke(CH.httpGet, url, headers),
+  storeLoad: (name: string): Promise<string | null> => ipcRenderer.invoke(CH.storeLoad, name),
+  storeSave: (name: string, text: string): Promise<boolean> => ipcRenderer.invoke(CH.storeSave, name, text),
+  setLyricsServer: (url: string): Promise<boolean> => ipcRenderer.invoke(CH.setLyricsServer, url),
+  updateState: (): Promise<unknown> => ipcRenderer.invoke(CH.updateState),
+  updateCheck: (): Promise<unknown> => ipcRenderer.invoke(CH.updateCheck),
+  updateDownload: (): Promise<unknown> => ipcRenderer.invoke(CH.updateDownload),
+  updateInstall: (): Promise<boolean> => ipcRenderer.invoke(CH.updateInstall),
+  updatePrefs: (prefs: { autoCheck?: boolean; autoDownload?: boolean }): Promise<unknown> => ipcRenderer.invoke(CH.updatePrefs, prefs),
+  onUpdate: (fn: (state: unknown) => void): (() => void) => {
+    const h = (_e: unknown, st: unknown) => fn(st);
+    ipcRenderer.on(CH.updateEvent, h);
+    return () => ipcRenderer.removeListener(CH.updateEvent, h);
+  },
+  vaultList: (): Promise<unknown> => ipcRenderer.invoke(CH.vaultList),
+  vaultSave: (id: string, value: string): Promise<unknown> => ipcRenderer.invoke(CH.vaultSave, id, value),
+  vaultRemove: (id: string): Promise<boolean> => ipcRenderer.invoke(CH.vaultRemove, id),
+  vaultTest: (id: string): Promise<unknown> => ipcRenderer.invoke(CH.vaultTest, id),
+  spotifyConnect: (): Promise<unknown> => ipcRenderer.invoke(CH.spotifyConnect),
+  spotifyDisconnect: (): Promise<boolean> => ipcRenderer.invoke(CH.spotifyDisconnect),
+  providerSearch: (provider: string, query: string): Promise<unknown> => ipcRenderer.invoke(CH.providerSearch, provider, query),
 };
 
 contextBridge.exposeInMainWorld("sonora", api);

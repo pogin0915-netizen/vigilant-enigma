@@ -1,30 +1,44 @@
 # Sonora for Windows (desktop): status
 
-Last updated: 2026-12-21. Electron 33 shell + a React renderer (`src/app/`) that shares the pure-TypeScript core (`src/core/`) with the phone app.
+Last updated: 2026-12-22. Electron 33 shell + a React renderer (`src/app/`) that shares the pure-TypeScript core (`src/core/`) with the phone app. This file follows the "Master Product Development Specification" for the desktop app; each part is marked **Done**, **Partial** or **Not done**, and nothing is called verified unless it was actually run.
 
-## What it does (code written and checked as described below)
-- **Library:** choose music folders; recursive scan (MP3, FLAC, M4A, AAC, OGG, OPUS, WAV), tags and duration read with `music-metadata` (MIT), file-name fallback ("Artist - Title"), search, play all / shuffle, a list that stays smooth with tens of thousands of songs (only visible rows are drawn). The library is saved and reloads instantly; Rescan updates it.
-- **Playback:** the shared `PlaybackEngine` with an `<audio>` backend. Files are served to the page through a private `sonora-media://` address by track id only (the page can never ask for a path), with byte ranges so seeking works. Queue, shuffle, repeat, volume, media keys, Space / arrow keys.
-- **Lyrics:** LRCLIB lookup (through the app's main process, https only), local cache, version warning when the lyrics were timed for a different cut, "Earlier / Later" nudges per song, global offset and output-delay presets, optional word-timing estimate (always labelled estimated), paste your own lyrics, lines view.
-- **Constellation:** the same growth reveal as the phone (words appear as sung, pop, shrink to a star and label, phrases grow outward from the centre), all 9 arrangements, word movement, depth, specks, sparks, starfield, drawn on a 2D canvas at the display's refresh rate with a quality governor.
-- **Border light:** a running line around the window edge with beat strength, beat jump, tail length, drift speed and thickness. The "beat" is the lyrics' word timing, not the audio.
-- **Settings:** themes, looks, all constellation and motion sliders, lyrics timing, lyrics server address, performance profile and frame-rate limit with live numbers (fps, 1% low, frame time, jitter, late frames, detected display Hz).
-- **Full screen:** F11 or the button; controls fade after 2.5 s without mouse movement; Esc leaves.
+## Verification (what was and was not run)
+- 413 unit tests pass (19 files): library scan, key vault (encrypt, mask, no plain text, survives restart, keeps key after an error), safe file saving with backup, window position safety, fetch allow-list (no local network), Spotify PKCE (RFC 7636 test vector, local listener accepts only the right state, token exchange and refresh), YouTube/Spotify/Deezer request building and answer parsing, playlists/favorites/history/session clean-up, equalizer model, spectrum math, queue operations.
+- Root + Electron + phone type checks, ESLint, `vite build`: clean.
+- The renderer was run in Chromium with a pretend bridge and a real 30-second test tone: playback works; the spectrum, waveform, circular and ambient displays draw from the **real audio** (the tone's 110 Hz, 1.2 kHz and 5 kHz peaks appear in the right bars); playlists and favorites survive a reload; menus, queue, command palette, search and settings render.
+- **NOT verified:** Electron itself has never been launched (its binary cannot be downloaded in the dev container). So these are untested on a real PC: the window, the folder picker, real sound output, `safeStorage` encryption, the `sonora-media://` address serving audio *to the analyser* (the page asks for it with cross-origin permission and the app falls back to plain playback without a spectrum if that fails), Spotify sign-in in a real browser, the installer, the portable file, and **automatic updates** (see below). Frame rates on real hardware are unmeasured.
 
-## Verification
-- Unit tests (360 pass): library scan with real WAV files, range parsing, saved-library cleanup, bridge input checks, shared settings, desktop settings, border light.
-- Root and Electron type checks, ESLint, `vite build`, `electron` compile: clean.
-- The compiled main process was loaded with a stand-in for `electron` and its `sonora-media` handler answered full, partial (206), bad-range (416), unknown-id (404) and path-traversal (404) requests correctly.
-- The renderer was run in Chromium with a pretend library and pretend lyrics: library, lyrics (constellation, border light), settings screens render; no script errors.
-- **NOT DONE:** Electron itself was not launched (its binary can't be downloaded in the dev container), so the real window, the folder picker, real audio output, the installer and the portable .exe are **unverified**. Nothing has been run on Windows or a real display. Real audio devices, high-refresh monitors and the actual frame rate are unmeasured.
+## Spec parts
+
+| Part | State | Notes |
+|---|---|---|
+| 2 Design system / themes | Partial | 6 themes (Midnight, True black, Dusk, Forest, Ember, Paper), accent override with colour picker, accent from cover art (covers inside your files only), cover glow strength, reduced motion. Not done: Graphite/Warm variants, background intensity, blur/transparency/density sliders, live preview before applying. |
+| 3 Shell and navigation | Partial | Sidebar (Home, Search, Library, Playlists, Now Playing, Lyrics, Settings), collapse to icons, Back/Forward, offline and update indicators, window size/position/maximised saved and checked against the screens on start. Native Windows title bar (a custom one was not attempted without a way to test it). Not done: separate Artists/Albums/Downloads/Recently-played sidebar entries (Artists and Albums are views inside Library; Favorites and Recently played are in Playlists). |
+| 4 Now Playing | Partial | Cover + info + synced lyric lines + full-width **real** spectrum (bars, mirrored, waveform, circular, ambient glow), queue, favorites, sleep timer, copy info, open source page, right-click menu, click to enlarge cover. Not done: particle and minimal modes, lyric font/spacing options, playback speed, crossfade, gapless. |
+| 5 Home | Partial | Recently played, favorites, suggestions from your own library (counting only, no online service), playlists. Not done: Recently added (the files' dates are not read yet), New releases, user-reorderable sections. |
+| 6 Search | Done / partial | One search over your library, Deezer, YouTube and Spotify; debounce, cancel, cache, duplicate removal, source filter, sort, "playable only", recent searches, loading/empty/error states, per-source status. Only the first 25 results per online source (no paging). |
+| 7 Providers | Partial | **Local**: full. **Deezer**: search + 30-second previews (no key). **YouTube**: Data API search with your key, links only. **Spotify**: PKCE sign-in with your client ID (no secret), catalogue search, links only. **SoundCloud, Apple Music**: not built. Capability table in Settings. |
+| 8 Playback | Partial | One engine for local files and Deezer previews: play/pause/seek/next/previous/shuffle/repeat/volume, queue add/play next/reorder/remove/clear, last queue and position restored on start (not auto-played), history. Not done: gapless, crossfade, playback speed, error auto-skip. |
+| 9 Saved API keys | Done (unverified on Windows) | Settings > Connections. Encrypted with Electron `safeStorage`, stored in the app data folder, never sent to the page (only the last 4 characters), kept until replaced or removed, kept after errors, loaded at every start. If encryption is unavailable nothing is saved (no plain-text fallback). Save, replace, remove, show/hide while typing, test, status, last success, last error, setup steps. |
+| 10 Updates | Built, **unverified** | `electron-updater` reading `latest.yml` from the `pc-latest` release; every CI build gets a higher version (0.3.<run>); check at start and every 6 h, manual check, download progress, release notes (the commit title), restart to install, stable channel only (no beta published), settings for auto check / auto download. Cannot work in the portable file (it says so). Integrity is checked with the SHA-512 in `latest.yml`; the app is not code-signed. Do not rely on it until two real builds have been installed and the second one updated the first. |
+| 11 Library | Partial | Songs/Albums/Artists views, sort, filter, virtualized list, multi-select (Ctrl/Shift), context menu, scan progress, folders. Not done: missing-file check, duplicate detection, tag editing, drag and drop. |
+| 12 Playlists | Partial | Create, rename, describe, delete, add, remove, move up/down, import/export (Sonora JSON), copy list, favorites and recently played lists; stored on this PC and labelled as not synced to any service. Not done: drag reordering, playlist artwork, other formats (M3U). |
+| 13 Audio studio | Partial | 5-band equalizer, balance, presets (Flat, Bass, Vocal, Acoustic, Electronic) and your own saved presets; applies to files from your folders only. Not done: ReplayGain, normalization, output device, crossfade, speed. |
+| 14 UI features | Partial | Command palette (Ctrl+K), context menus, tooltips, toasts (can be turned off), empty/loading/error states, keyboard use, visible focus, reduced motion. Not done: full screen-reader audit, resizable panels. |
+| 15 Premium | Not done | Tray, global shortcuts, mini-player, startup option, taskbar controls, screensaver. (Media keys work through the Windows media session.) |
+| 16 Performance | Partial | Virtual lists, cover cache, spectrum only runs while visible; frame stats and quality governor for the constellation. No profiling on real hardware. |
+| 17 Security | Done (reviewed in code, not penetration-tested) | Context isolation, sandbox, no Node in the page, all IPC checks the sender and its arguments, files only by id, fixed document names, fetch allow-list (https, public hosts, only lrclib.net / api.deezer.com / your one chosen lyrics server), local-network addresses refused, permission requests denied, navigation blocked, strict CSP (no remote scripts, no remote connections from the page). |
+| 18 Testing | See Verification | |
+
+## Honest limits
+- The "beat" in the border light is the lyrics' word timing, not the sound. The new spectrum is the only part that reads the audio, and only for files from your own folders.
+- Spotify audio is never played or used for visuals. YouTube cannot be played here. SoundCloud/YouTube visual sync stays off until their terms are checked. Deezer previews have no synced lyrics (a preview starts partway into the song).
+- The installer and portable file are **not code-signed**: Windows SmartScreen shows "Windows protected your PC" (More info, then Run anyway).
 
 ## How to get it
-GitHub Actions workflow `.github/workflows/windows.yml` builds on `windows-latest` and publishes `Sonora-<version>-x64-setup.exe` (installer) and `Sonora-<version>-x64-portable.exe` to the release `pc-latest`. The app is not code-signed: Windows SmartScreen shows "Windows protected your PC" the first time (More info, then Run anyway).
+Workflow `.github/workflows/windows.yml` builds on `windows-latest` and publishes to the release `pc-latest`: `Sonora-setup.exe` (installer, supports updates), `Sonora-portable.exe`, `latest.yml` + blockmap (update information) and `SHA256SUMS.txt`. The file names no longer contain the version, so the links stay the same after every build.
 
-## Not in the desktop app yet (the phone app has them)
-Arrange-words editor, theme studio and custom themes, API keys and links screen, diagnostics log, home/discovery sections, saved layouts and recipes, per-song arrangement, sync-by-ear, cover-art colours, system tray, equaliser, tag editing, Spotify / SoundCloud / YouTube (not built anywhere; Spotify audio must never drive visuals, SoundCloud / YouTube visual sync stays off until their terms are checked).
-
-## Known limits
-- The tail of the border light is drawn as many short line pieces; faint seams are possible and the cost at 144 Hz and above is unmeasured.
-- WMA files are not listed (Chromium cannot play them).
-- Output latency (Bluetooth) is only corrected by the manual offset, never detected.
+## Credentials: what you need to supply yourself
+- **YouTube**: a Google Cloud API key with YouTube Data API v3 enabled.
+- **Spotify**: a client ID from a Spotify developer app whose redirect address is exactly `http://127.0.0.1:53682/callback`.
+- Never paste keys into chat or the repository; type them into Settings > Connections on the PC.

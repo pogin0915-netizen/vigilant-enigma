@@ -76,6 +76,61 @@ export class PlaybackEngine {
     await this.startCurrent();
   }
 
+  /** Add to the end of the queue. If nothing is queued yet the track becomes current (but does not start by itself). */
+  enqueue(track: Track): void {
+    this.queue.add(track);
+    this.emit();
+  }
+
+  /** Play this track right after the current one. */
+  enqueueNext(track: Track): void {
+    this.queue.playNext(track);
+    this.emit();
+  }
+
+  /** Take an entry out of the queue. Removing the song that is playing moves on to the next one (or stops if there is none). */
+  async removeFromQueue(index: number): Promise<void> {
+    const wasCurrent = index === this.queue.currentIndex;
+    const wasActive = this.status === "playing" || this.status === "buffering" || this.status === "loading";
+    this.queue.remove(index);
+    if (!wasCurrent) {
+      this.emit();
+      return;
+    }
+    if (this.queue.current && wasActive) await this.startCurrent();
+    else {
+      this.stop();
+      this.emit();
+    }
+  }
+
+  moveInQueue(from: number, to: number): void {
+    this.queue.move(from, to);
+    this.emit();
+  }
+
+  /** Remove everything after the current song. */
+  clearUpcoming(): void {
+    this.queue.clearUpcoming();
+    this.emit();
+  }
+
+  /** Empty the queue and stop. */
+  clearQueue(): void {
+    this.stop();
+    this.queue.clear();
+    this.emit();
+  }
+
+  /** Put a saved queue back without starting it. The first play starts the current song from its beginning. */
+  restoreQueue(tracks: Track[], index: number, shuffle: boolean, repeat: RepeatMode): void {
+    this.queue.setShuffle(false);
+    this.queue.setQueue(tracks, index);
+    if (shuffle) this.queue.setShuffle(true);
+    this.queue.setRepeat(repeat);
+    this.emit();
+  }
+
   async jumpTo(index: number): Promise<void> {
     if (this.queue.jumpTo(index)) await this.startCurrent();
   }

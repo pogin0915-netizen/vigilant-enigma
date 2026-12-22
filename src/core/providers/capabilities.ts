@@ -40,6 +40,19 @@ export const PROVIDER_CAPABILITIES: Record<ProviderId, ProviderCapabilities> = {
       "Synchronized lyric visuals for SoundCloud are disabled until the current SoundCloud developer terms have been verified to allow them.",
     ],
   },
+  deezer: {
+    canPlayAudio: true, // 30-second previews only
+    canReadPosition: true,
+    canSeek: true,
+    canAccessPlaylists: false,
+    canSearch: true,
+    canProvideAudioAnalysis: false,
+    lyricsVisualSync: "unverified",
+    notes: [
+      "Deezer's public catalogue only gives 30-second previews, not full songs. Sonora plays the preview and says so.",
+      "Synchronized lyric visuals for Deezer are disabled until Deezer's terms have been verified to allow them.",
+    ],
+  },
   youtube: {
     canPlayAudio: false,
     canReadPosition: false,

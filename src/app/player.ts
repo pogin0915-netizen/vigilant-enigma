@@ -2,6 +2,7 @@ import type { BackendEvent, PlaybackBackend } from "@/core/playback/engine";
 import { PlaybackEngine, type PlaybackState } from "@/core/playback/engine";
 import type { Track } from "@/core/providers/types";
 import { useSyncExternalStore } from "react";
+import { audioGraph, graphStore } from "./audioGraph";
 import { settingsStore } from "./settings";
 
 /** Plays a local file with a hidden <audio> element. The element reports its position; the clock extrapolates between reports. */
@@ -10,6 +11,7 @@ export class HtmlAudioBackend implements PlaybackBackend {
   private listeners = new Set<(e: BackendEvent) => void>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private volume = 1;
+  private routed = false;
 
   constructor() {
     this.audio.preload = "auto";
@@ -37,7 +39,26 @@ export class HtmlAudioBackend implements PlaybackBackend {
 
   async load(track: Track): Promise<void> {
     if (!track.uri) throw new Error("This track has no file to play.");
-    this.audio.src = track.uri;
+    // Files on this PC can pass through the analyser/equalizer (they are served with permission for that). Anything else plays directly.
+    const wantAnalysis = track.provider === "local" && settingsStore.get().audioAnalysis;
+    const reason = track.previewOnly ? "Previews play directly, so there is no spectrum for them." : !settingsStore.get().audioAnalysis ? "Audio analysis is turned off in Settings." : "";
+    try {
+      await this.open(track.uri, wantAnalysis);
+      if (wantAnalysis) {
+        audioGraph.attach(this.audio, this);
+        this.routed = true;
+      } else graphStore.set({ active: false, reason });
+    } catch (e) {
+      if (!wantAnalysis) throw e;
+      // opening it for analysis failed: play it plainly instead, and say so
+      await this.open(track.uri, false);
+      graphStore.set({ active: false, reason: "This file could not be opened for the spectrum, so it plays without it." });
+    }
+  }
+
+  private async open(uri: string, analysis: boolean): Promise<void> {
+    this.audio.crossOrigin = analysis ? "anonymous" : null;
+    this.audio.src = uri;
     await new Promise<void>((resolve, reject) => {
       const ok = () => {
         cleanup();
@@ -57,6 +78,7 @@ export class HtmlAudioBackend implements PlaybackBackend {
     });
   }
   async play(): Promise<void> {
+    if (this.routed) await audioGraph.resume();
     await this.audio.play();
   }
   pause(): void {
@@ -74,6 +96,7 @@ export class HtmlAudioBackend implements PlaybackBackend {
     return () => this.listeners.delete(listener);
   }
   dispose(): void {
+    if (this.routed) audioGraph.detach(this, "Nothing is playing.");
     clearInterval(this.timer);
     this.listeners.clear();
     this.audio.pause();
@@ -82,8 +105,10 @@ export class HtmlAudioBackend implements PlaybackBackend {
   }
 }
 
-export const engine = new PlaybackEngine((track) => (track.provider === "local" ? new HtmlAudioBackend() : undefined));
+export const engine = new PlaybackEngine((track) => (track.provider === "local" || (track.provider === "deezer" && track.uri) ? new HtmlAudioBackend() : undefined));
 engine.setVolume(settingsStore.get().volume);
+audioGraph.applyEq(settingsStore.get().eq);
+settingsStore.subscribe(() => audioGraph.applyEq(settingsStore.get().eq));
 
 export function usePlayback(): PlaybackState {
   // getState builds a new object each time, so cache by the last emitted state to keep useSyncExternalStore stable

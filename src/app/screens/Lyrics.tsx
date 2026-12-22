@@ -8,6 +8,7 @@ import { perfStore } from "../perfMeter";
 import { settings, settingsStore } from "../settings";
 import { useStore } from "../store";
 import { Icon } from "../ui";
+import { canUseConstellation } from "@/core/providers/capabilities";
 
 function PerfOverlay() {
   const p = useStore(perfStore);
@@ -23,7 +24,7 @@ function PerfOverlay() {
 
 const LEVEL_LABEL = { none: "Not timed", line: "Line-synced", word: "Word-synced", syllable: "Syllable-synced" } as const;
 
-function Lines({ lyrics, timeline }: { lyrics: Lyrics; timeline: NonNullable<UseLyrics["timeline"]> }) {
+export function Lines({ lyrics, timeline }: { lyrics: Lyrics; timeline: NonNullable<UseLyrics["timeline"]> }) {
   const [active, setActive] = useState(-1);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -71,7 +72,8 @@ export function LyricsScreen({ focus, onFocus }: { focus: boolean; onFocus: (v: 
   const pb = usePlayback();
   const s = useStore(settingsStore);
   const track = pb.track;
-  const ly = useLyrics(track);
+  const preview = track?.previewOnly === true;
+  const ly = useLyrics(preview ? undefined : track);
   const offset = track ? (s.timingOffsets[track.id] ?? 0) : 0;
   const [showControls, setShowControls] = useState(true);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -103,7 +105,17 @@ export function LyricsScreen({ focus, onFocus }: { focus: boolean; onFocus: (v: 
     );
   }
 
+  if (preview) {
+    return (
+      <div className="empty">
+        <h2>Lyrics are not synced for previews</h2>
+        <p>This is a 30-second preview, and previews start partway into the song, so the lyric timing would not line up. Play the song from your own library to see synced lyrics.</p>
+      </div>
+    );
+  }
+
   const l = ly.lyrics;
+  const allowed = canUseConstellation(track.provider);
   const version = ly.load.state === "ready" && l ? checkVersion(l.meta ?? {}, track.durationMs) : undefined;
   const isEst = l?.estimated === true;
 
@@ -154,7 +166,7 @@ export function LyricsScreen({ focus, onFocus }: { focus: boolean; onFocus: (v: 
 
       <div className="stage">
         {ly.load.state === "ready" && l && ly.timeline ? (
-          l.syncLevel === "none" || s.lyricsView === "lines" ? (
+          l.syncLevel === "none" || s.lyricsView === "lines" || !allowed ? (
             <Lines lyrics={l} timeline={ly.timeline} />
           ) : (
             <>

@@ -1,6 +1,7 @@
 import { DEFAULT_MOTION, sanitizeMotion, type MotionSettings } from "@/core/motion/depth";
 import { DEFAULT_SYNC, sanitizeSync, type SyncSettings } from "@/core/lyrics/style";
-import { BUILT_IN_THEMES, DEFAULT_THEME_ID } from "@/core/theme/appTheme";
+import { DEFAULT_EQ, sanitizeCustomPresets, sanitizeEq, type CustomPreset, type EqSettings } from "@/core/audio/eq";
+import { BUILT_IN_THEMES, DEFAULT_THEME_ID, normalizeHex } from "@/core/theme/appTheme";
 import { DEFAULT_CONSTELLATION, DEFAULT_PERF, sanitizeConstellation, sanitizePerf, type ConstellationSettings, type PerfSettings } from "@/core/settings/constellation";
 import { createStore, persist } from "./store";
 
@@ -19,7 +20,29 @@ export interface AppSettings {
   volume: number;
   themeId: string;
   lyricsView: "constellation" | "lines";
+  /** Read the playing audio for the spectrum display and equalizer. Local files only. */
+  audioAnalysis: boolean;
+  eq: EqSettings;
+  customPresets: CustomPreset[];
+  visualizer: { mode: VisualizerMode; bars: number; sensitivity: number };
+  /** Accent colour chosen by the person, or "" to use the theme's. */
+  accentOverride: string;
+  /** Take the accent from the cover art of the song that is playing. */
+  dynamicAccent: boolean;
+  /** Strength of the soft cover-art glow behind the player, 0 to 1. */
+  artworkGlow: number;
+  sidebarCompact: boolean;
+  notifications: boolean;
 }
+
+export type VisualizerMode = "bars" | "mirror" | "wave" | "circle" | "ambient";
+export const VISUALIZER_MODES: readonly { id: VisualizerMode; label: string }[] = [
+  { id: "bars", label: "Spectrum bars" },
+  { id: "mirror", label: "Mirrored" },
+  { id: "wave", label: "Waveform" },
+  { id: "circle", label: "Circular" },
+  { id: "ambient", label: "Ambient glow" },
+];
 
 export const DEFAULT_SETTINGS: AppSettings = {
   constellation: DEFAULT_CONSTELLATION,
@@ -33,6 +56,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
   volume: 0.8,
   themeId: DEFAULT_THEME_ID,
   lyricsView: "constellation",
+  audioAnalysis: true,
+  eq: DEFAULT_EQ,
+  customPresets: [],
+  visualizer: { mode: "bars", bars: 48, sensitivity: 1 },
+  accentOverride: "",
+  dynamicAccent: false,
+  artworkGlow: 0.5,
+  sidebarCompact: false,
+  notifications: true,
 };
 
 export function sanitizeSettings(raw: unknown): Partial<AppSettings> | undefined {
@@ -54,6 +86,22 @@ export function sanitizeSettings(raw: unknown): Partial<AppSettings> | undefined
   if (typeof r.volume === "number" && Number.isFinite(r.volume)) out.volume = Math.max(0, Math.min(1, r.volume));
   if (typeof r.themeId === "string" && BUILT_IN_THEMES.some((t) => t.id === r.themeId)) out.themeId = r.themeId;
   if (r.lyricsView === "lines" || r.lyricsView === "constellation") out.lyricsView = r.lyricsView;
+  if (typeof r.audioAnalysis === "boolean") out.audioAnalysis = r.audioAnalysis;
+  if (r.eq) out.eq = sanitizeEq(r.eq);
+  if (r.customPresets) out.customPresets = sanitizeCustomPresets(r.customPresets);
+  if (r.visualizer && typeof r.visualizer === "object") {
+    const v = r.visualizer as Record<string, unknown>;
+    out.visualizer = {
+      mode: VISUALIZER_MODES.some((m) => m.id === v.mode) ? (v.mode as VisualizerMode) : "bars",
+      bars: typeof v.bars === "number" && Number.isFinite(v.bars) ? Math.max(16, Math.min(96, Math.round(v.bars))) : 48,
+      sensitivity: typeof v.sensitivity === "number" && Number.isFinite(v.sensitivity) ? Math.max(0.5, Math.min(2, v.sensitivity)) : 1,
+    };
+  }
+  if (r.accentOverride === "" || normalizeHex(r.accentOverride)) out.accentOverride = r.accentOverride === "" ? "" : (normalizeHex(r.accentOverride) as string);
+  if (typeof r.dynamicAccent === "boolean") out.dynamicAccent = r.dynamicAccent;
+  if (typeof r.artworkGlow === "number" && Number.isFinite(r.artworkGlow)) out.artworkGlow = Math.max(0, Math.min(1, r.artworkGlow));
+  if (typeof r.sidebarCompact === "boolean") out.sidebarCompact = r.sidebarCompact;
+  if (typeof r.notifications === "boolean") out.notifications = r.notifications;
   return out;
 }
 

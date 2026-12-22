@@ -216,6 +216,11 @@ export function localProvider(getTracks: () => readonly Track[]): SearchProvider
 /** Reason text for streaming sources, taken from what the app has actually implemented and verified. */
 export function notConnectedReason(id: Exclude<ProviderId, "local">): string {
   const c = getCapabilities(id);
-  const base = id === "youtube" ? "No YouTube integration exists yet." : `${id === "spotify" ? "Spotify" : "SoundCloud"} search is not connected: it needs your own developer client ID, and none is configured in this build.`;
+  const base =
+    id === "youtube"
+      ? "No YouTube integration exists yet."
+      : id === "deezer"
+        ? "Deezer search is not connected in this build."
+        : `${id === "spotify" ? "Spotify" : "SoundCloud"} search is not connected: it needs your own developer client ID, and none is configured in this build.`;
   return [base, ...c.notes].join(" ");
 }

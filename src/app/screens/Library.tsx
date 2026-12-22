@@ -1,59 +1,71 @@
-import { norm } from "@/core/search/unified";
 import type { Track } from "@/core/providers/types";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { norm } from "@/core/search/unified";
+import { useMemo, useState } from "react";
+import { playList } from "../actions";
+import { useCover } from "../cover";
 import { library, libraryStore } from "../library";
-import { engine, usePlayback } from "../player";
 import { useStore } from "../store";
-import { fmtTime, Icon } from "../ui";
+import { TrackTable } from "../TrackTable";
+import { Icon } from "../ui";
 
-const ROW_H = 44;
+type View = "songs" | "albums" | "artists";
+type Sort = "title" | "artist" | "album" | "length";
 
-/** Rows are drawn only for the part of the list that is on screen, so a library of tens of thousands of songs stays smooth. */
-function VirtualList({ items, render }: { items: readonly Track[]; render: (t: Track, i: number) => React.ReactNode }) {
-    const box = useRef<HTMLDivElement>(null);
-  const [top, setTop] = useState(0);
-  const [height, setHeight] = useState(600);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setHeight(el.clientHeight));
-    ro.observe(el);
-    setHeight(el.clientHeight);
-    return () => ro.disconnect();
-  }, []);
-  const first = Math.max(0, Math.floor(top / ROW_H) - 6);
-  const last = Math.min(items.length, Math.ceil((top + height) / ROW_H) + 6);
+interface Group {
+  key: string;
+  name: string;
+  sub: string;
+  tracks: Track[];
+}
+
+function GroupCard({ g, onOpen }: { g: Group; onOpen: () => void }) {
+  const src = useCover(g.tracks[0]);
   return (
-    <div
-      ref={box}
-      className="list"
-      onScroll={(e) => setTop(e.currentTarget.scrollTop)}
-    >
-      <div style={{ height: items.length * ROW_H, position: "relative" }}>
-        {items.slice(first, last).map((t, k) => (
-          <div key={t.id} className="track-row" style={{ position: "absolute", top: (first + k) * ROW_H, height: ROW_H, left: 0, right: 0 }}>
-            {render(t, first + k)}
-          </div>
-        ))}
-      </div>
-    </div>
+    <button type="button" className="card" onClick={onOpen} title={g.name}>
+      <span className="card-art">{src ? <img src={src} alt="" loading="lazy" /> : <Icon name="note" />}</span>
+      <strong>{g.name}</strong>
+      <small>{g.sub}</small>
+    </button>
   );
 }
 
-export function LibraryScreen({ onOpenLyrics }: { onOpenLyrics: () => void }) {
+function groupBy(tracks: readonly Track[], kind: "album" | "artist"): Group[] {
+  const m = new Map<string, Group>();
+  for (const t of tracks) {
+    const name = kind === "album" ? (t.album ?? "Unknown album") : (t.artists[0] ?? "Unknown artist");
+    const key = kind === "album" ? `${norm(name)}|${norm(t.artists[0] ?? "")}` : norm(name);
+    const g = m.get(key) ?? { key, name, sub: "", tracks: [] };
+    g.tracks.push(t);
+    m.set(key, g);
+  }
+  return [...m.values()]
+    .map((g) => ({ ...g, sub: kind === "album" ? `${g.tracks[0]?.artists[0] ?? "Unknown artist"} · ${g.tracks.length} songs` : `${g.tracks.length} songs` }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function LibraryScreen() {
   const lib = useStore(libraryStore);
-  const pb = usePlayback();
   const [q, setQ] = useState("");
+  const [view, setView] = useState<View>("songs");
+  const [sort, setSort] = useState<Sort>("title");
+  const [open, setOpen] = useState<Group | undefined>();
+
+  const base = open ? open.tracks : lib.tracks;
   const shown = useMemo(() => {
     const n = norm(q);
-    if (!n) return lib.tracks;
-    return lib.tracks.filter((t) => norm(`${t.title} ${t.artists.join(" ")} ${t.album ?? ""}`).includes(n));
-  }, [lib.tracks, q]);
-
-  const play = (i: number, shuffle = false) => {
-    engine.setShuffle(shuffle);
-    void engine.playQueue([...shown], i);
-  };
+    let t = n ? base.filter((x) => norm(`${x.title} ${x.artists.join(" ")} ${x.album ?? ""}`).includes(n)) : [...base];
+    if (!open) {
+      const key = (x: Track): string | number => (sort === "artist" ? (x.artists[0] ?? "") : sort === "album" ? (x.album ?? "") : sort === "length" ? x.durationMs : x.title);
+      t = t.sort((a, b) => {
+        const ka = key(a);
+        const kb = key(b);
+        return typeof ka === "number" && typeof kb === "number" ? kb - ka : String(ka).localeCompare(String(kb));
+      });
+    }
+    return t;
+  }, [base, q, sort, open]);
+  const albums = useMemo(() => (view === "albums" ? groupBy(lib.tracks, "album") : []), [lib.tracks, view]);
+  const artists = useMemo(() => (view === "artists" ? groupBy(lib.tracks, "artist") : []), [lib.tracks, view]);
 
   if (lib.noShell) {
     return (
@@ -64,11 +76,16 @@ export function LibraryScreen({ onOpenLyrics }: { onOpenLyrics: () => void }) {
     );
   }
 
+  const grid = view === "albums" ? albums : artists;
+  const showGrid = view !== "songs" && !open;
+
   return (
     <div className="screen library">
       <header className="screen-head">
-        <h1>Library</h1>
-        <input className="search" type="search" placeholder="Search songs, artists, albums" aria-label="Search your library" value={q} onChange={(e) => setQ(e.target.value)} />
+        <h1>{open ? open.name : "Library"}</h1>
+        {open ? <button type="button" className="btn small ghost" onClick={() => setOpen(undefined)}>Back</button> : null}
+        <input className="search" type="search" placeholder="Search your library" aria-label="Search your library" value={q} onChange={(e) => setQ(e.target.value)} />
+        <span className="spacer" />
         <button type="button" className="btn" onClick={() => void library.addFolder()} disabled={lib.scanning}>
           <Icon name="folder" /> Add music folder
         </button>
@@ -79,6 +96,7 @@ export function LibraryScreen({ onOpenLyrics }: { onOpenLyrics: () => void }) {
       {lib.scanning ? (
         <div className="status" role="status">
           Reading your music… {lib.progress ? `${lib.progress.done} of ${lib.progress.total} files` : "looking for files"}
+          {lib.progress && lib.progress.total > 0 ? <progress max={lib.progress.total} value={lib.progress.done} /> : null}
         </div>
       ) : null}
       {lib.error ? <div className="status error">{lib.error}</div> : null}
@@ -90,40 +108,33 @@ export function LibraryScreen({ onOpenLyrics }: { onOpenLyrics: () => void }) {
       ) : (
         <>
           <div className="toolbar">
-            <span>
-              {shown.length} {shown.length === 1 ? "song" : "songs"}
-              {q ? ` matching “${q}”` : ""}
-            </span>
-            <button type="button" className="btn small" disabled={shown.length === 0} onClick={() => play(0)}>
-              <Icon name="play" /> Play all
-            </button>
-            <button type="button" className="btn small ghost" disabled={shown.length === 0} onClick={() => play(Math.floor(Math.random() * shown.length), true)}>
-              <Icon name="shuffle" /> Shuffle
-            </button>
+            {!open ? (
+              <div className="chips" role="group" aria-label="View">
+                {(["songs", "albums", "artists"] as const).map((v) => (
+                  <button key={v} type="button" className={`chip ${view === v ? "active" : ""}`} aria-pressed={view === v} onClick={() => setView(v)}>{v[0]?.toUpperCase() + v.slice(1)}</button>
+                ))}
+              </div>
+            ) : null}
+            <span>{showGrid ? `${grid.length} ${view}` : `${shown.length} ${shown.length === 1 ? "song" : "songs"}${q ? ` matching “${q}”` : ""}`}</span>
+            {!showGrid && !open ? (
+              <label className="inline">Sort <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}><option value="title">Title</option><option value="artist">Artist</option><option value="album">Album</option><option value="length">Longest first</option></select></label>
+            ) : null}
+            {!showGrid ? (
+              <>
+                <button type="button" className="btn small" disabled={shown.length === 0} onClick={() => playList(shown, 0)}><Icon name="play" /> Play all</button>
+                <button type="button" className="btn small ghost" disabled={shown.length === 0} onClick={() => playList(shown, Math.floor(Math.random() * shown.length), true)}><Icon name="shuffle" /> Shuffle</button>
+              </>
+            ) : null}
           </div>
-          <div className="track-head">
-            <span>Title</span>
-            <span>Artist</span>
-            <span>Album</span>
-            <span className="num">Time</span>
-          </div>
-          <VirtualList
-            items={shown}
-            render={(t, i) => (
-              <button
-                type="button"
-                className={`track ${pb.track?.id === t.id ? "current" : ""}`}
-                onClick={() => play(i)}
-                onDoubleClick={onOpenLyrics}
-                title="Click to play. Double-click to open the lyrics."
-              >
-                <span className="t-title">{t.title}</span>
-                <span className="t-dim">{t.artists.join(", ") || "Unknown artist"}</span>
-                <span className="t-dim">{t.album ?? ""}</span>
-                <span className="num t-dim">{fmtTime(t.durationMs)}</span>
-              </button>
-            )}
-          />
+          {showGrid ? (
+            <div className="grid-cards">
+              {grid.filter((g) => !q || norm(g.name).includes(norm(q))).map((g) => (
+                <GroupCard key={g.key} g={g} onOpen={() => { setOpen(g); setQ(""); }} />
+              ))}
+            </div>
+          ) : (
+            <TrackTable tracks={shown} onPlay={(i) => playList(shown, i)} empty={<div className="empty"><p>No songs match “{q}”.</p></div>} />
+          )}
         </>
       )}
       {lib.folders.length > 0 ? (
