@@ -1,13 +1,14 @@
 import type { ProviderId } from "@sonora/core/providers/types";
 import type { SearchOutcome } from "@sonora/core/search/unified";
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { playTracks } from "../platform/player";
 import { loadSearchHistory, saveSearchHistory, unifiedSearch } from "../platform/search";
 import { libraryStore, type LibraryTrack } from "../state/library";
 import { colors, radius, space, type } from "../theme";
 import { useStore } from "../util/store";
-import { Chip, Empty, Icon } from "../ui/kit";
+import { Artwork, Chip, Empty, Icon } from "../ui/kit";
+import { Aurora, Card, Tap, hueOf } from "../ui/glass";
 import { TrackList } from "../ui/TrackList";
 
 const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
@@ -29,6 +30,8 @@ export function SearchScreen() {
   const [sources, setSources] = useState<ProviderId[]>([]);
   const [outcome, setOutcome] = useState<SearchOutcome | undefined>(undefined);
   const [history, setHistory] = useState<string[]>([]);
+  const [focused, setFocused] = useState(false);
+  const [showWhy, setShowWhy] = useState(false);
 
   useEffect(() => {
     void loadSearchHistory().then(() => setHistory(unifiedSearch.history()));
@@ -76,6 +79,16 @@ export function SearchScreen() {
     };
     return { artists: group((t) => t.artists[0]), albums: group((t) => t.album) };
   }, [songs, q]);
+  const topArtists = useMemo(() => {
+    const m = new Map<string, { count: number; id: string }>();
+    for (const t of lib.tracks) {
+      const a = t.artists[0];
+      if (!a) continue;
+      const cur = m.get(a);
+      m.set(a, { count: (cur?.count ?? 0) + 1, id: cur?.id ?? t.id });
+    }
+    return [...m.entries()].sort((x, y) => y[1].count - x[1].count).slice(0, 10);
+  }, [lib.tracks]);
   const statuses = unifiedSearch.statuses();
   const unavailable = statuses.filter((s) => !s.status.available);
   const failed = outcome?.results.filter((r) => r.state === "error") ?? [];
@@ -90,18 +103,20 @@ export function SearchScreen() {
       {artists.length + albums.length > 0 ? (
         <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
           {[...artists.slice(0, 3).map(([k, ts]) => ({ k, ts, kind: "Artist" })), ...albums.slice(0, 3).map(([k, ts]) => ({ k, ts, kind: "Album" }))].map((g) => (
-            <Pressable key={`${g.kind}:${g.k}`} onPress={() => playTracks(g.ts, 0)} accessibilityRole="button" accessibilityLabel={`Play ${g.kind} ${g.k}`} style={{ flexDirection: "row", alignItems: "center", gap: space.md, padding: space.md, borderRadius: radius.md, backgroundColor: colors.surface }}>
-              <Icon name={g.kind === "Artist" ? "person" : "disc"} size={20} color={colors.textDim} />
-              <View style={{ flex: 1 }}>
-                <Text numberOfLines={1} style={type.body}>
-                  {g.k}
-                </Text>
-                <Text style={type.small}>
-                  {g.kind} · {g.ts.length} songs
-                </Text>
-              </View>
-              <Icon name="play" size={18} color={colors.accent} />
-            </Pressable>
+            <Tap key={`${g.kind}:${g.k}`} onPress={() => playTracks(g.ts, 0)} accessibilityRole="button" accessibilityLabel={`Play ${g.kind} ${g.k}`} scale={0.98}>
+              <Card hue={hueOf(g.ts[0]?.id)} style={{ flexDirection: "row", alignItems: "center", gap: space.md, padding: space.sm, borderRadius: radius.lg }}>
+                <Artwork seed={g.ts[0]?.id ?? g.k} label={g.k} size={52} rounded={g.kind === "Artist" ? 26 : radius.md} />
+                <View style={{ flex: 1 }}>
+                  <Text numberOfLines={1} style={[type.body, { fontWeight: "700" }]}>
+                    {g.k}
+                  </Text>
+                  <Text style={type.small}>
+                    {g.kind} · {g.ts.length} songs
+                  </Text>
+                </View>
+                <Icon name="play-circle" size={30} color={colors.accent} />
+              </Card>
+            </Tap>
           ))}
         </View>
       ) : null}
@@ -111,11 +126,12 @@ export function SearchScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ padding: space.lg, gap: space.md }}>
-        <Text style={type.title}>Search</Text>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, backgroundColor: colors.surface, borderRadius: radius.pill, paddingHorizontal: space.lg, borderWidth: 1, borderColor: colors.border }}>
-          <Icon name="search" size={18} color={colors.textDim} />
-          <TextInput value={q} onChangeText={setQ} onSubmitEditing={commit} placeholder="Songs, artists, albums" placeholderTextColor={colors.textFaint} style={{ flex: 1, color: colors.text, paddingVertical: 12 }} autoCorrect={false} accessibilityLabel="Search your music" returnKeyType="search" />
+      <Aurora hue={205} strength={0.8} />
+      <View style={{ padding: space.lg, paddingTop: space.xxl, gap: space.md }}>
+        <Text style={[type.title, { fontSize: 32, letterSpacing: -0.8 }]}>Search</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, backgroundColor: colors.surfaceStrong, borderRadius: radius.pill, paddingHorizontal: space.lg, borderWidth: 1.5, borderColor: focused ? colors.accent : colors.border }}>
+          <Icon name="search" size={20} color={focused ? colors.accent : colors.textDim} />
+          <TextInput value={q} onChangeText={setQ} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onSubmitEditing={commit} placeholder="Songs, artists, albums" placeholderTextColor={colors.textFaint} style={{ flex: 1, color: colors.text, paddingVertical: 14, fontSize: 16 }} autoCorrect={false} accessibilityLabel="Search your music" returnKeyType="search" />
           {q ? (
             <Pressable onPress={() => setQ("")} accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={10}>
               <Icon name="close-circle" size={18} color={colors.textDim} />
@@ -129,12 +145,20 @@ export function SearchScreen() {
           <Chip label={showFilters ? "Hide filters" : "Filters"} active={showFilters || artist !== "" || album !== "" || dur !== "any"} onPress={() => setShowFilters((v) => !v)} />
         </View>
         {unavailable.length > 0 ? (
-          <View style={{ gap: 2 }}>
-            {unavailable.map((u) => (
-              <Text key={u.id} style={type.tiny}>
-                {u.name}: {u.status.reason}
+          <View style={{ gap: space.xs }}>
+            <Pressable onPress={() => setShowWhy((v) => !v)} accessibilityRole="button" accessibilityLabel={showWhy ? "Hide why some sources are off" : "Show why some sources are off"} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Icon name={showWhy ? "chevron-down" : "information-circle-outline"} size={16} color={colors.textDim} />
+              <Text style={type.tiny}>
+                {unavailable.map((u) => u.name).join(", ")} {unavailable.length === 1 ? "is" : "are"} not connected. {showWhy ? "Hide" : "Why?"}
               </Text>
-            ))}
+            </Pressable>
+            {showWhy
+              ? unavailable.map((u) => (
+                  <Text key={u.id} style={type.tiny}>
+                    {u.name}: {u.status.reason}
+                  </Text>
+                ))
+              : null}
           </View>
         ) : null}
         {showFilters ? (
@@ -150,18 +174,35 @@ export function SearchScreen() {
         ) : null}
       </View>
       {q.trim() === "" ? (
-        history.length > 0 ? (
-          <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
-            <Text style={type.tiny}>RECENT SEARCHES</Text>
-            <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
-              {history.slice(0, 10).map((h) => (
-                <Chip key={h} label={h} onPress={() => setQ(h)} />
-              ))}
+        <ScrollView contentContainerStyle={{ paddingBottom: space.xl }} keyboardShouldPersistTaps="handled">
+          {history.length > 0 ? (
+            <View style={{ paddingHorizontal: space.lg, gap: space.sm, marginBottom: space.xl }}>
+              <Text style={[type.tiny, { letterSpacing: 1.2 }]}>RECENT SEARCHES</Text>
+              <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+                {history.slice(0, 10).map((h) => (
+                  <Chip key={h} label={h} onPress={() => setQ(h)} />
+                ))}
+              </View>
             </View>
-          </View>
-        ) : (
-          <Empty title="Find something to play" hint="Search by title, artist or album." />
-        )
+          ) : null}
+          {topArtists.length > 0 ? (
+            <View style={{ gap: space.md }}>
+              <Text style={[type.tiny, { letterSpacing: 1.2, paddingHorizontal: space.lg }]}>ARTISTS IN YOUR LIBRARY</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.lg }} keyboardShouldPersistTaps="handled">
+                {topArtists.map(([name, info]) => (
+                  <Tap key={name} onPress={() => setQ(name)} accessibilityRole="button" accessibilityLabel={`Search for ${name}`} containerStyle={{ width: 84, alignItems: "center" }} style={{ alignItems: "center" }} scale={0.94}>
+                    <Artwork seed={info.id} label={name} size={84} rounded={42} glow />
+                    <Text numberOfLines={1} style={[type.small, { color: colors.text, fontWeight: "600", marginTop: space.md, width: 84, textAlign: "center" }]}>
+                      {name}
+                    </Text>
+                  </Tap>
+                ))}
+              </ScrollView>
+            </View>
+          ) : (
+            <Empty title="Find something to play" hint="Search by title, artist or album." />
+          )}
+        </ScrollView>
       ) : (
         <TrackList tracks={songs} header={header} empty={<Empty title="No matches" hint={`Nothing on this device matches “${q}”.`} />} />
       )}

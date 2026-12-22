@@ -6,28 +6,31 @@ import { colors, radius, space, type, themed } from "../theme";
 import { formatTime } from "../util/format";
 import { useStore } from "../util/store";
 import { Artwork, Button, Icon, IconButton } from "./kit";
+import { Tap } from "./glass";
 
 export function TrackRow({ track, active, onPress, onMore }: { track: LibraryTrack; active?: boolean; onPress: () => void; onMore: () => void }) {
   return (
-    <Pressable
+    <Tap
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${track.title} by ${track.artists.join(", ")}${active ? ", now playing" : ""}`}
-      style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surface }]}
+      containerStyle={styles.rowOuter}
+      style={[styles.row, active && styles.rowActive]}
+      scale={0.98}
     >
-      <Artwork seed={track.id} label={track.title} size={46} rounded={radius.sm} />
+      <Artwork seed={track.id} label={track.title} size={50} rounded={radius.md} />
       <View style={{ flex: 1 }}>
-        <Text numberOfLines={1} style={[type.body, active && { color: colors.accent }]}>
+        <Text numberOfLines={1} style={[type.body, { fontWeight: "600" }, active && { color: colors.accent }]}>
           {track.title}
         </Text>
-        <Text numberOfLines={1} style={type.small}>
+        <Text numberOfLines={1} style={[type.small, { marginTop: 1 }]}>
           {track.artists.join(", ")}
           {track.album ? ` · ${track.album}` : ""}
         </Text>
       </View>
-      <Text style={type.tiny}>{formatTime(track.durationMs)}</Text>
+      {active ? <Icon name="musical-notes" size={16} color={colors.accent} /> : <Text style={type.tiny}>{formatTime(track.durationMs)}</Text>}
       <IconButton name="ellipsis-vertical" size={18} color={colors.textDim} label={`More actions for ${track.title}`} onPress={onMore} />
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -76,6 +79,7 @@ export function TrackMenu({ track, onClose }: { track: LibraryTrack | undefined;
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
       <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close menu" />
       <View style={styles.sheet}>
+        <View style={styles.handle} />
         <Text numberOfLines={1} style={[type.h2, { marginBottom: 2 }]}>
           {track.title}
         </Text>
@@ -116,8 +120,11 @@ function MenuItem({ icon, label, onPress }: { icon: React.ComponentProps<typeof 
 }
 
 const styles = themed(() => ({
-  row: { flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm },
+  rowOuter: { marginHorizontal: space.sm },
+  row: { flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.sm, paddingVertical: 7, borderRadius: radius.lg },
+  rowActive: { backgroundColor: colors.accentSoft },
+  handle: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.2)", marginBottom: space.lg, marginTop: -space.md },
   scrim: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.6)" },
-  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: "#11131b", borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.xl, paddingBottom: space.xxl },
+  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: "#11131b", borderTopLeftRadius: radius.lg + 8, borderTopRightRadius: radius.lg + 8, padding: space.xl, paddingBottom: space.xxl },
   menuItem: { flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: 12, paddingHorizontal: space.sm, borderRadius: radius.md },
 }));

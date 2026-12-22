@@ -38,25 +38,39 @@ const uiBlurOn = () => PROFILES[settingsStore.get().perf.profile].uiBlur;
  * Translucent panel. A real-time blur behind a live canvas is re-computed every frame on many phones, so it is
  * only used in the Quality profile; otherwise the panel is a nearly opaque tint that costs nothing.
  */
-export function Glass({ style, children, intensity = 40 }: { style?: StyleProp<ViewStyle>; children?: React.ReactNode; intensity?: number }) {
+export function Glass({ style, children, intensity = 40, tint }: { style?: StyleProp<ViewStyle>; children?: React.ReactNode; intensity?: number; tint?: string }) {
   const blur = useSyncExternalStore(settingsStore.subscribe, uiBlurOn, uiBlurOn);
   return (
     <View style={[styles.glass, style]}>
       {blur ? <BlurView intensity={intensity} tint="dark" experimentalBlurMethod="dimezisBlurView" style={StyleSheet.absoluteFill} /> : null}
       <View style={[StyleSheet.absoluteFill, { backgroundColor: blur ? "rgba(12,14,20,0.55)" : "rgba(14,16,24,0.96)" }]} />
+      {tint ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tint }]} /> : null}
       {children}
     </View>
   );
 }
 
-/** Generated cover. Local files have no extracted artwork yet, so nothing is invented from the web. */
-export function Artwork({ seed, label, size, rounded = radius.md }: { seed: string; label: string; size: number; rounded?: number }) {
+/**
+ * Generated cover. Local files have no extracted artwork yet, so nothing is invented from the web: the colors come
+ * from the song's id. `glow` adds a soft colored halo behind it (leave room around it, a parent that clips will cut it).
+ */
+export function Artwork({ seed, label, size, rounded = radius.md, glow }: { seed: string; label: string; size: number; rounded?: number; glow?: boolean }) {
   const hue = hueFor(seed);
   return (
-    <View style={{ width: size, height: size, borderRadius: rounded, backgroundColor: `hsl(${hue},38%,22%)`, overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
-      <View style={{ position: "absolute", width: size * 0.9, height: size * 0.9, borderRadius: size, backgroundColor: `hsla(${(hue + 40) % 360},60%,55%,0.22)`, top: -size * 0.25, right: -size * 0.25 }} />
-      <View style={{ position: "absolute", width: size * 0.5, height: size * 0.5, borderRadius: size, backgroundColor: `hsla(${(hue + 300) % 360},60%,60%,0.16)`, bottom: -size * 0.1, left: -size * 0.1 }} />
-      <Text style={{ color: "rgba(255,255,255,0.8)", fontSize: size * 0.38, fontWeight: "700" }}>{(label.trim()[0] ?? "♪").toUpperCase()}</Text>
+    <View style={{ width: size, height: size }}>
+      {glow
+        ? Array.from({ length: 12 }, (_, i) => {
+            const grow = (12 - i) * size * 0.013;
+            return <View key={i} pointerEvents="none" style={{ position: "absolute", left: -grow, right: -grow, top: size * 0.05 - grow, bottom: -size * 0.03 - grow, borderRadius: rounded + grow, backgroundColor: `hsla(${hue},80%,58%,0.026)` }} />;
+          })
+        : null}
+      <View style={{ width: size, height: size, borderRadius: rounded, backgroundColor: `hsl(${hue},44%,24%)`, overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
+        <View style={{ position: "absolute", width: size * 1.1, height: size * 1.1, borderRadius: size, backgroundColor: `hsla(${(hue + 40) % 360},70%,58%,0.3)`, top: -size * 0.35, right: -size * 0.3 }} />
+        <View style={{ position: "absolute", width: size * 0.8, height: size * 0.8, borderRadius: size, backgroundColor: `hsla(${(hue + 300) % 360},70%,62%,0.2)`, bottom: -size * 0.25, left: -size * 0.2 }} />
+        <View style={{ position: "absolute", width: size * 0.6, height: size * 0.34, borderRadius: size, backgroundColor: "rgba(255,255,255,0.07)", top: size * 0.06, left: size * 0.08, transform: [{ rotate: "-24deg" }] }} />
+        <Text style={{ color: "rgba(255,255,255,0.88)", fontSize: size * 0.4, fontWeight: "800", textShadowColor: "rgba(0,0,0,0.25)", textShadowRadius: size * 0.05, textShadowOffset: { width: 0, height: 1 } }}>{(label.trim()[0] ?? "♪").toUpperCase()}</Text>
+        <View pointerEvents="none" style={{ ...StyleSheet.absoluteFill, borderRadius: rounded, borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.14)" }} />
+      </View>
     </View>
   );
 }
@@ -87,13 +101,16 @@ export function Button({ label, onPress, icon, kind = "primary", disabled }: { l
   );
 }
 
-export function Section({ title, children, right }: { title: string; children: React.ReactNode; right?: React.ReactNode }) {
+export function Section({ title, children, right, hint }: { title: string; children: React.ReactNode; right?: React.ReactNode; hint?: string }) {
   return (
     <View style={{ marginBottom: space.xl }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: space.md, paddingHorizontal: space.lg }}>
-        <Text accessibilityRole="header" style={type.h2}>
-          {title}
-        </Text>
+        <View style={{ flex: 1, paddingRight: space.md }}>
+          <Text accessibilityRole="header" style={[type.h2, { fontSize: 20, fontWeight: "800", letterSpacing: -0.3 }]}>
+            {title}
+          </Text>
+          {hint ? <Text style={[type.tiny, { marginTop: 2 }]}>{hint}</Text> : null}
+        </View>
         {right}
       </View>
       {children}
@@ -161,10 +178,12 @@ export function Slider({ value, onChange, onCommit, label, height = 36 }: { valu
       accessibilityValue={{ min: 0, max: 100, now: Math.round(shown * 100) }}
       style={{ height, justifyContent: "center" }}
     >
-      <View style={{ height: 4, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.14)" }}>
-        <View style={{ width: `${shown * 100}%`, height: 4, borderRadius: 2, backgroundColor: colors.accent }} />
+      <View style={{ height: 6, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.14)" }}>
+        <View style={{ width: `${shown * 100}%`, height: 6, borderRadius: 3, backgroundColor: colors.accent }} />
       </View>
-      <View style={{ position: "absolute", left: `${shown * 100}%`, marginLeft: -7, width: 14, height: 14, borderRadius: 7, backgroundColor: colors.text }} />
+      <View style={{ position: "absolute", left: `${shown * 100}%`, marginLeft: -11, width: 22, height: 22, borderRadius: 11, backgroundColor: colors.accentSoft, alignItems: "center", justifyContent: "center" }}>
+        <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: colors.text }} />
+      </View>
     </View>
   );
 }

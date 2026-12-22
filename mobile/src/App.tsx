@@ -91,8 +91,10 @@ function Shell() {
               const on = nv.tab === t.id;
               return (
                 <Pressable key={t.id} onPress={() => nav.tab(t.id)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={t.label} style={styles.tab}>
-                  <Icon name={on ? t.iconOn : t.icon} size={22} color={on ? colors.accent : colors.textDim} />
-                  <Text style={{ fontSize: 10.5, color: on ? colors.accent : colors.textDim, marginTop: 2 }}>{t.label}</Text>
+                  <View style={[styles.tabPill, on && { backgroundColor: colors.accentSoft }]}>
+                    <Icon name={on ? t.iconOn : t.icon} size={22} color={on ? colors.accent : colors.textDim} />
+                  </View>
+                  <Text style={{ fontSize: 10.5, fontWeight: on ? "700" : "500", color: on ? colors.accent : colors.textDim, marginTop: 2 }}>{t.label}</Text>
                 </Pressable>
               );
             })}
@@ -142,6 +144,7 @@ const styles = themed(() => ({
   dock: { gap: space.sm, paddingTop: space.xs },
   tabs: { flexDirection: "row", marginHorizontal: space.sm, marginBottom: space.sm, borderRadius: 22, paddingVertical: space.sm },
   tab: { flex: 1, alignItems: "center", paddingVertical: 2 },
+  tabPill: { paddingHorizontal: 18, paddingVertical: 4, borderRadius: 999 },
   crash: { flex: 1, backgroundColor: colors.bg, alignItems: "center", justifyContent: "center", padding: space.xl, gap: space.lg },
   retry: { backgroundColor: colors.accent, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 999 },
 }));

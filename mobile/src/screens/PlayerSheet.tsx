@@ -7,7 +7,8 @@ import { nav, navStore } from "../state/nav";
 import { colors, radius, space, type, themed } from "../theme";
 import { formatTime } from "../util/format";
 import { useStore } from "../util/store";
-import { Artwork, Button, Glass, IconButton, Slider } from "../ui/kit";
+import { Artwork, Button, Glass, Icon, IconButton, Slider } from "../ui/kit";
+import { Aurora, PlayDisc, Tap, hsla, hueOf } from "../ui/glass";
 
 /** Controls shared by the fullscreen player and (compactly) by the mini-player. */
 function MiniProgress({ durationMs }: { durationMs: number }) {
@@ -40,12 +41,13 @@ export function MiniPlayer() {
   const p = usePlayerState();
   if (!p.track) return null;
   const busy = p.status === "loading" || p.status === "buffering";
+  const on = p.status === "playing" || busy;
   return (
-    <Glass style={styles.mini}>
+    <Glass style={styles.mini} tint={hsla(hueOf(p.track.id), 70, 55, 0.16)}>
       <Pressable onPress={nav.openPlayer} accessibilityRole="button" accessibilityLabel={`Open player. ${p.track.title} by ${p.track.artists.join(", ")}`} style={styles.miniMain}>
-        <Artwork seed={p.track.id} label={p.track.title} size={42} rounded={radius.sm} />
+        <Artwork seed={p.track.id} label={p.track.title} size={44} rounded={radius.md} />
         <View style={{ flex: 1 }}>
-          <Text numberOfLines={1} style={type.body}>
+          <Text numberOfLines={1} style={[type.body, { fontWeight: "700" }]}>
             {p.track.title}
           </Text>
           <Text numberOfLines={1} style={type.small}>
@@ -54,7 +56,11 @@ export function MiniPlayer() {
         </View>
       </Pressable>
       <IconButton name="play-skip-back" size={22} label="Previous" onPress={() => getPlayer().previous()} />
-      <IconButton name={p.status === "playing" || busy ? "pause" : "play"} size={28} label={p.status === "playing" || busy ? "Pause" : "Play"} onPress={() => getPlayer().toggle()} />
+      <Tap onPress={() => getPlayer().toggle()} accessibilityRole="button" accessibilityLabel={on ? "Pause" : "Play"} scale={0.9} containerStyle={{ marginHorizontal: 2 }}>
+        <View style={styles.miniPlay}>
+          <Icon name={on ? "pause" : "play"} size={22} color="#0a0d16" />
+        </View>
+      </Tap>
       <IconButton name="play-skip-forward" size={22} label="Next" onPress={() => getPlayer().next()} />
       <MiniProgress durationMs={p.track.durationMs} />
     </Glass>
@@ -80,10 +86,17 @@ export function PlayerSheet() {
   if (!mounted) return null;
   return (
     <Animated.View style={[styles.sheet, { transform: [{ translateY: y }], paddingTop: insets.top + space.sm, paddingBottom: insets.bottom + space.lg }]}>
+      <PlayerBackdrop />
       <PlayerBody />
       {nv.queueOpen ? <QueuePanel /> : null}
     </Animated.View>
   );
+}
+
+/** Colored light behind the player, taken from the playing song's generated cover. */
+function PlayerBackdrop() {
+  const p = usePlayerState();
+  return <Aurora hue={hueOf(p.track?.id)} strength={1.5} height={Dimensions.get("window").height * 0.75} />;
 }
 
 function PlayerBody() {
@@ -110,15 +123,15 @@ function PlayerBody() {
       </View>
 
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-        <Artwork seed={t.id} label={t.title} size={Math.min(Dimensions.get("window").width - 72, 340)} rounded={radius.lg} />
+        <Artwork seed={t.id} label={t.title} size={Math.min(Dimensions.get("window").width - 88, 330)} rounded={radius.lg + 8} glow />
       </View>
 
       <View style={{ flexDirection: "row", alignItems: "center" }}>
         <View style={{ flex: 1 }}>
-          <Text numberOfLines={1} style={[type.title, { fontSize: 24 }]}>
+          <Text numberOfLines={1} style={[type.title, { fontSize: 26, letterSpacing: -0.5 }]}>
             {t.title}
           </Text>
-          <Text numberOfLines={1} style={type.small}>
+          <Text numberOfLines={1} style={[type.body, { color: colors.textDim, marginTop: 2 }]}>
             {t.artists.join(", ")}
           </Text>
         </View>
@@ -132,9 +145,11 @@ function PlayerBody() {
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: space.md }}>
         <IconButton name="shuffle" label={p.queue.shuffle ? "Shuffle on" : "Shuffle off"} active={p.queue.shuffle} onPress={() => player.setShuffle(!p.queue.shuffle)} />
         <IconButton name="play-skip-back" size={32} label="Previous" onPress={() => player.previous()} />
-        <Pressable onPress={() => player.toggle()} accessibilityRole="button" accessibilityLabel={playing ? "Pause" : "Play"} style={styles.playBtn}>
-          <IconButton name={playing ? "pause" : "play"} size={34} color="#0a0d16" label={playing ? "Pause" : "Play"} onPress={() => player.toggle()} />
-        </Pressable>
+        <Tap onPress={() => player.toggle()} accessibilityRole="button" accessibilityLabel={playing ? "Pause" : "Play"} scale={0.92}>
+          <PlayDisc size={68}>
+            <Icon name={playing ? "pause" : "play"} size={34} color="#0a0d16" />
+          </PlayDisc>
+        </Tap>
         <IconButton name="play-skip-forward" size={32} label="Next" onPress={() => player.next()} />
         <IconButton
           name={p.queue.repeat === "one" ? "repeat" : "repeat"}
@@ -158,7 +173,7 @@ function PlayerBody() {
         <Button
           label="Lyrics & constellation"
           icon="sparkles"
-          kind="ghost"
+          kind="primary"
           onPress={() => {
             nav.closePlayer();
             nav.tab("lyrics");
@@ -191,7 +206,7 @@ function QueuePanel() {
         renderItem={({ item, index }) => {
           const current = index === p.queue.currentIndex;
           return (
-            <View style={styles.qRow}>
+            <View style={[styles.qRow, current && { backgroundColor: colors.accentSoft }]}>
               <Pressable onPress={() => player.jumpTo(index)} accessibilityRole="button" accessibilityLabel={`Play ${item.title}`} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: space.md }}>
                 <Artwork seed={item.id} label={item.title} size={40} rounded={6} />
                 <View style={{ flex: 1 }}>
@@ -218,8 +233,8 @@ const styles = themed(() => ({
   mini: { flexDirection: "row", alignItems: "center", marginHorizontal: space.sm, borderRadius: radius.lg, paddingRight: space.sm },
   miniMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.md, padding: space.sm },
   miniProgress: { position: "absolute", left: 0, right: 0, bottom: 0, height: 2, backgroundColor: "rgba(255,255,255,0.08)" },
+  miniPlay: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
   sheet: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: colors.bg },
-  playBtn: { width: 68, height: 68, borderRadius: 34, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
   queue: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "#0b0d13", padding: space.lg, paddingTop: 56 },
-  qRow: { flexDirection: "row", alignItems: "center", paddingVertical: space.sm },
+  qRow: { flexDirection: "row", alignItems: "center", paddingVertical: space.sm, paddingHorizontal: space.sm, borderRadius: radius.md },
 }));

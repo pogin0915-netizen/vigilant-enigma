@@ -116,3 +116,17 @@ The old screen edge was four fading gradient strips whose brightness pulsed. It 
 - Settings (Lyrics, constellation settings, "Screen-edge light"): style (Running line / Soft glow, the old one is kept), beat strength (brightness, thickness and tail growth per word; 0 = steady), beat jump (how far it steps per word), tail length, drift speed (0 = still), line thickness. Reduced motion shows only the still ring.
 - Quality steps: full quality draws a glowing head and up to 120 tail segments, lower levels draw fewer segments and no blur.
 - Rendering uses Skia `drawLine` segments with fading alpha and width. Checked only as a Chromium canvas preview of the same math; **not seen on a device**, so seams between segments, frame cost on your phone and the exact look are unverified.
+
+## Glassy, colorful look for Home, Search, Library and the player (Dec 23)
+
+The screens felt plain: flat rows, small squares, no color. The look was redone in Sonora's own code. Nothing was copied from another app (the Kernl/Liner build the user shared is compiled output with no license, so it was not used; only the general idea "richer, more colorful, rounder" was taken from the request).
+
+- `src/ui/glass.tsx` (new): `Aurora` (soft colored light behind a screen, tinted from the song's generated-cover hue; drifts slowly on the native thread, off in the Performance profile and when the phone asks for less motion), `Tap` (press-scale spring), `Card`, `PlayDisc`, `Mosaic` (2x2 covers), `PillTabs`.
+- `kit.tsx`: `Artwork` has a richer generated cover and an optional `glow`; `Glass` takes a `tint`; thicker `Slider`; bigger `Section` titles.
+- Home: time-of-day greeting, a hero card (now playing, or the last song played) with play/pause, a "Jump back in" grid, glowing shelves, playlist mosaics.
+- Search: focus ring, your library's artists as circles when the box is empty, the long "not connected" explanations folded behind a "Why?" line (the real reasons are still there).
+- Library: pill tabs, 2-column album grid, 3-column round artist grid, playlist rows with mosaics, a detail header with a large cover and Play / Shuffle.
+- Player: colored backdrop from the song, large glowing cover, round play button with a halo. Mini-player has a tinted glass bar and a filled play button; the tab bar highlights the active tab with a pill.
+- Behaviour is unchanged (same stores, same player calls). "Shuffle" on a playlist/album/artist turns shuffle on; "Play" leaves the shuffle setting alone.
+- Checked: tsc, ESLint, 413 unit tests, and a Chromium render of every screen with react-native-web and a fake library (layout and colors only). **Not seen on a phone**: react-native-web is not React Native, so spacing, the native-thread animation, text wrapping and frame rate on your phone are unverified. Aurora uses about 70 plain views per screen (no blur, no canvas).
+- The covers are still generated from the song id (letter and colors). Reading real embedded cover art from files is not built yet; that would make this look much better.

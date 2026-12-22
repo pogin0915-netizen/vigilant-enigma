@@ -47,3 +47,6 @@ See `mobile/README.md`. Shortest route: push the repo to GitHub and run the "And
 
 ## Overhaul status
 See `MOBILE_OVERHAUL_PROGRESS.md` (phase table) and `MOBILE_BASELINE.md` (audit). Phases 0 to 6, 9, 10, 13 and 15 are implemented in code; 7, 11, 12 and parts of 1 and 8 are BLOCKED by missing native modules or APIs (stated per phase). Core tests: 311 pass, ESLint and both typechecks clean, Android bundle builds. **Nothing has been run on a device.**
+
+## UI refresh (Dec 23)
+Home, Search, Library, the player and the mini-player were restyled (colored backdrop from each song, glow covers, grids, pill tabs). Code only, checked with tsc, lint, tests and a web render; **not yet seen on a phone**. Details in MOBILE_DEVELOPMENT_LOG.md.
