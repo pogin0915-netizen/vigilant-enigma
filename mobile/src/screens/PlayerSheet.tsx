@@ -45,7 +45,7 @@ export function MiniPlayer() {
   return (
     <Glass style={styles.mini} tint={hsla(hueOf(p.track.id), 70, 55, 0.16)}>
       <Pressable onPress={nav.openPlayer} accessibilityRole="button" accessibilityLabel={`Open player. ${p.track.title} by ${p.track.artists.join(", ")}`} style={styles.miniMain}>
-        <Artwork seed={p.track.id} label={p.track.title} size={44} rounded={radius.md} />
+        <Artwork seed={p.track.id} label={p.track.title} size={44} rounded={radius.md} uri={p.track.artworkUrl} />
         <View style={{ flex: 1 }}>
           <Text numberOfLines={1} style={[type.body, { fontWeight: "700" }]}>
             {p.track.title}
@@ -118,12 +118,12 @@ function PlayerBody() {
     <View style={{ flex: 1, paddingHorizontal: space.xl }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <IconButton name="chevron-down" label="Close player" onPress={nav.closePlayer} />
-        <Text style={type.tiny}>{t.provider === "local" ? "PLAYING FROM THIS DEVICE" : `PLAYING FROM ${t.provider.toUpperCase()}`}</Text>
+        <Text style={type.tiny}>{t.provider === "local" ? "PLAYING FROM THIS DEVICE" : t.provider === "ytmusic" ? "PLAYING FROM YOUTUBE MUSIC" : `PLAYING FROM ${t.provider.toUpperCase()}`}</Text>
         <IconButton name="list" label="Open queue" onPress={nav.openQueue} />
       </View>
 
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-        <Artwork seed={t.id} label={t.title} size={Math.min(Dimensions.get("window").width - 88, 330)} rounded={radius.lg + 8} glow />
+        <Artwork seed={t.id} label={t.title} size={Math.min(Dimensions.get("window").width - 88, 330)} rounded={radius.lg + 8} glow uri={t.artworkUrl} />
       </View>
 
       <View style={{ flexDirection: "row", alignItems: "center" }}>
@@ -208,7 +208,7 @@ function QueuePanel() {
           return (
             <View style={[styles.qRow, current && { backgroundColor: colors.accentSoft }]}>
               <Pressable onPress={() => player.jumpTo(index)} accessibilityRole="button" accessibilityLabel={`Play ${item.title}`} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: space.md }}>
-                <Artwork seed={item.id} label={item.title} size={40} rounded={6} />
+                <Artwork seed={item.id} label={item.title} size={40} rounded={6} uri={item.artworkUrl} />
                 <View style={{ flex: 1 }}>
                   <Text numberOfLines={1} style={[type.body, current && { color: colors.accent }]}>
                     {item.title}

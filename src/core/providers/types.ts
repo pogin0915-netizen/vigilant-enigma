@@ -1,4 +1,8 @@
-export type ProviderId = "local" | "spotify" | "soundcloud" | "youtube" | "deezer";
+/**
+ * "youtube" is the desktop app's link-only YouTube Data API search. "ytmusic" is YouTube Music through the
+ * unofficial Innertube interface (the Android app): it can search and, when YouTube allows it, stream full songs.
+ */
+export type ProviderId = "local" | "spotify" | "soundcloud" | "youtube" | "ytmusic" | "deezer";
 
 /**
  * Whether a provider's terms allow driving synchronized lyric visuals
@@ -34,8 +38,12 @@ export interface Track {
   artworkUrl?: string;
   /** Link back to the original track (required for attribution on some providers). */
   externalUrl?: string;
-  /** Playable location for local files (file:// or content:// URI). */
+  /** Playable location: a file:// or content:// URI for local files, or a short-lived stream URL for YouTube Music. */
   uri?: string;
+  /** Headers the player must send when it fetches `uri` (set for YouTube Music streams). */
+  uriHeaders?: Record<string, string>;
+  /** Epoch ms after which a remote `uri` stops working and must be resolved again. */
+  uriExpiresAt?: number;
   /** The playable audio is only a short preview (Deezer: 30 seconds), not the full song. */
   previewOnly?: boolean;
   /** Length of the full song when `durationMs` is only the preview. */

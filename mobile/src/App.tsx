@@ -6,10 +6,11 @@ import { debugLog } from "./platform/diag";
 import { hydrateConnections } from "./state/connections";
 import { hydrateLibrary } from "./state/library";
 import { nav, navStore, type Tab } from "./state/nav";
+import { noticeStore } from "./state/playbackNotice";
 import { hydrateSettings, settingsStore } from "./state/settings";
 import { isDarkTheme } from "@sonora/core/theme/appTheme";
 import { activeTheme, startThemeSync } from "./state/themes";
-import { colors, space, themed, type, useThemeVersion } from "./theme";
+import { colors, radius, space, themed, type, useThemeVersion } from "./theme";
 import { useStore } from "./util/store";
 import { Glass, Icon, type IconName } from "./ui/kit";
 import { FullscreenLyrics } from "./screens/FullscreenLyrics";
@@ -62,6 +63,19 @@ function Screen({ tab }: { tab: Tab }) {
   }
 }
 
+/** "Getting it from YouTube Music…" or why a streamed song could not play. */
+function NoticeBanner() {
+  const { notice } = useStore(noticeStore);
+  if (!notice) return null;
+  return (
+    <Glass style={styles.notice} intensity={50}>
+      <Text accessibilityLiveRegion="polite" style={[type.small, { color: notice.kind === "error" ? colors.warn : colors.text }]}>
+        {notice.message}
+      </Text>
+    </Glass>
+  );
+}
+
 function Shell() {
   const nv = useStore(navStore);
   const insets = useSafeAreaInsets();
@@ -85,6 +99,7 @@ function Shell() {
           </ErrorBoundary>
         </View>
         <View style={[styles.dock, { paddingBottom: insets.bottom }]}>
+          <NoticeBanner />
           <MiniPlayer />
           <Glass style={styles.tabs} intensity={50}>
             {TABS.map((t) => {
@@ -142,6 +157,7 @@ export default function App() {
 const styles = themed(() => ({
   // One spacing unit (space.sm) between the mini-player, the tab bar and the screen edge.
   dock: { gap: space.sm, paddingTop: space.xs },
+  notice: { marginHorizontal: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.lg },
   tabs: { flexDirection: "row", marginHorizontal: space.sm, marginBottom: space.sm, borderRadius: 22, paddingVertical: space.sm },
   tab: { flex: 1, alignItems: "center", paddingVertical: 2 },
   tabPill: { paddingHorizontal: 18, paddingVertical: 4, borderRadius: 999 },

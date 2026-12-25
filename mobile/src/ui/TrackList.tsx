@@ -1,14 +1,15 @@
 import React, { useState } from "react";
 import { FlatList, Modal, Pressable, Text, View } from "react-native";
-import { getPlayer, playTracks } from "../platform/player";
-import { library, libraryStore, type LibraryTrack } from "../state/library";
+import type { Track } from "@sonora/core/providers/types";
+import { addToQueue, getPlayer, playNextInQueue, playTracks } from "../platform/player";
+import { library, libraryStore } from "../state/library";
 import { colors, radius, space, type, themed } from "../theme";
 import { formatTime } from "../util/format";
 import { useStore } from "../util/store";
 import { Artwork, Button, Icon, IconButton } from "./kit";
 import { Tap } from "./glass";
 
-export function TrackRow({ track, active, onPress, onMore }: { track: LibraryTrack; active?: boolean; onPress: () => void; onMore: () => void }) {
+export function TrackRow({ track, active, onPress, onMore }: { track: Track; active?: boolean; onPress: () => void; onMore: () => void }) {
   return (
     <Tap
       onPress={onPress}
@@ -18,7 +19,7 @@ export function TrackRow({ track, active, onPress, onMore }: { track: LibraryTra
       style={[styles.row, active && styles.rowActive]}
       scale={0.98}
     >
-      <Artwork seed={track.id} label={track.title} size={50} rounded={radius.md} />
+      <Artwork seed={track.id} label={track.title} size={50} rounded={radius.md} uri={track.artworkUrl} />
       <View style={{ flex: 1 }}>
         <Text numberOfLines={1} style={[type.body, { fontWeight: "600" }, active && { color: colors.accent }]}>
           {track.title}
@@ -26,6 +27,7 @@ export function TrackRow({ track, active, onPress, onMore }: { track: LibraryTra
         <Text numberOfLines={1} style={[type.small, { marginTop: 1 }]}>
           {track.artists.join(", ")}
           {track.album ? ` · ${track.album}` : ""}
+          {track.provider === "ytmusic" ? " · YouTube Music" : ""}
         </Text>
       </View>
       {active ? <Icon name="musical-notes" size={16} color={colors.accent} /> : <Text style={type.tiny}>{formatTime(track.durationMs)}</Text>}
@@ -35,8 +37,8 @@ export function TrackRow({ track, active, onPress, onMore }: { track: LibraryTra
 }
 
 /** A scrolling list of tracks with the standard per-track action menu. Tapping plays the list from that track. */
-export function TrackList({ tracks, header, empty }: { tracks: LibraryTrack[]; header?: React.ReactElement; empty?: React.ReactElement }) {
-  const [menu, setMenu] = useState<LibraryTrack | undefined>();
+export function TrackList({ tracks, header, empty }: { tracks: Track[]; header?: React.ReactElement; empty?: React.ReactElement }) {
+  const [menu, setMenu] = useState<Track | undefined>();
   const current = useCurrentId();
   return (
     <>
@@ -65,10 +67,11 @@ function useCurrentId(): string | undefined {
   return id;
 }
 
-export function TrackMenu({ track, onClose }: { track: LibraryTrack | undefined; onClose: () => void }) {
+export function TrackMenu({ track, onClose }: { track: Track | undefined; onClose: () => void }) {
   const lib = useStore(libraryStore);
   const [picking, setPicking] = useState(false);
   if (!track) return null;
+  const local = track.provider === "local";
   const fav = lib.favorites.includes(track.id);
   const done = (fn: () => void) => () => {
     fn();
@@ -96,10 +99,10 @@ export function TrackMenu({ track, onClose }: { track: LibraryTrack | undefined;
           </View>
         ) : (
           <View style={{ gap: space.xs }}>
-            <MenuItem icon="play-skip-forward" label="Play next" onPress={done(() => getPlayer().playNext(track))} />
-            <MenuItem icon="add-circle-outline" label="Add to queue" onPress={done(() => getPlayer().add(track))} />
-            <MenuItem icon={fav ? "heart" : "heart-outline"} label={fav ? "Remove from favorites" : "Add to favorites"} onPress={done(() => library.toggleFavorite(track.id))} />
-            <MenuItem icon="albums-outline" label="Add to playlist" onPress={() => setPicking(true)} />
+            <MenuItem icon="play-skip-forward" label="Play next" onPress={done(() => playNextInQueue(track))} />
+            <MenuItem icon="add-circle-outline" label="Add to queue" onPress={done(() => addToQueue(track))} />
+            {local ? <MenuItem icon={fav ? "heart" : "heart-outline"} label={fav ? "Remove from favorites" : "Add to favorites"} onPress={done(() => library.toggleFavorite(track.id))} /> : null}
+            {local ? <MenuItem icon="albums-outline" label="Add to playlist" onPress={() => setPicking(true)} /> : null}
           </View>
         )}
         <View style={{ marginTop: space.lg }}>

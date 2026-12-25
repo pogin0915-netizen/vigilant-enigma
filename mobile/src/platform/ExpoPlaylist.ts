@@ -4,7 +4,7 @@ import { createAudioPlaylist, type AudioPlaylist, type AudioSource } from "expo-
 
 function toSource(t: Track): AudioSource {
   if (!t.uri) throw new Error(`Track “${t.title}” has no playable location.`);
-  return { uri: t.uri, name: t.title };
+  return { uri: t.uri, name: t.title, ...(t.uriHeaders ? { headers: t.uriHeaders } : {}) };
 }
 
 /**

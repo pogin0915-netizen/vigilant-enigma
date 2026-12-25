@@ -2,7 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurView } from "expo-blur";
 import { PROFILES } from "@sonora/core/perf/profiles";
 import React, { useRef, useSyncExternalStore } from "react";
-import { PanResponder, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from "react-native";
+import { Image, PanResponder, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from "react-native";
 import { settingsStore } from "../state/settings";
 import { colors, hueFor, radius, space, type, themed } from "../theme";
 
@@ -51,10 +51,10 @@ export function Glass({ style, children, intensity = 40, tint }: { style?: Style
 }
 
 /**
- * Generated cover. Local files have no extracted artwork yet, so nothing is invented from the web: the colors come
- * from the song's id. `glow` adds a soft colored halo behind it (leave room around it, a parent that clips will cut it).
+ * Cover. Local files have no extracted artwork yet, so a generated cover is drawn (colors from the song's id). A song from
+ * YouTube Music passes `uri` (its https artwork), which is drawn over the generated cover and replaces it once loaded. `glow` adds a soft colored halo behind it (leave room around it, a parent that clips will cut it).
  */
-export function Artwork({ seed, label, size, rounded = radius.md, glow }: { seed: string; label: string; size: number; rounded?: number; glow?: boolean }) {
+export function Artwork({ seed, label, size, rounded = radius.md, glow, uri }: { seed: string; label: string; size: number; rounded?: number; glow?: boolean; uri?: string | undefined }) {
   const hue = hueFor(seed);
   return (
     <View style={{ width: size, height: size }}>
@@ -69,6 +69,7 @@ export function Artwork({ seed, label, size, rounded = radius.md, glow }: { seed
         <View style={{ position: "absolute", width: size * 0.8, height: size * 0.8, borderRadius: size, backgroundColor: `hsla(${(hue + 300) % 360},70%,62%,0.2)`, bottom: -size * 0.25, left: -size * 0.2 }} />
         <View style={{ position: "absolute", width: size * 0.6, height: size * 0.34, borderRadius: size, backgroundColor: "rgba(255,255,255,0.07)", top: size * 0.06, left: size * 0.08, transform: [{ rotate: "-24deg" }] }} />
         <Text style={{ color: "rgba(255,255,255,0.88)", fontSize: size * 0.4, fontWeight: "800", textShadowColor: "rgba(0,0,0,0.25)", textShadowRadius: size * 0.05, textShadowOffset: { width: 0, height: 1 } }}>{(label.trim()[0] ?? "♪").toUpperCase()}</Text>
+        {uri && uri.startsWith("https://") ? <Image source={{ uri }} accessibilityIgnoresInvertColors style={{ ...StyleSheet.absoluteFill, borderRadius: rounded }} resizeMode="cover" /> : null}
         <View pointerEvents="none" style={{ ...StyleSheet.absoluteFill, borderRadius: rounded, borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.14)" }} />
       </View>
     </View>

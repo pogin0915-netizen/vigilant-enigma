@@ -50,3 +50,15 @@ See `MOBILE_OVERHAUL_PROGRESS.md` (phase table) and `MOBILE_BASELINE.md` (audit)
 
 ## UI refresh (Dec 23)
 Home, Search, Library, the player and the mini-player were restyled (colored backdrop from each song, glow covers, grids, pill tabs). Code only, checked with tsc, lint, tests and a web render; **not yet seen on a phone**. Details in MOBILE_DEVELOPMENT_LOG.md.
+
+
+## YouTube Music via InnerTune (branch `feat/innertube-youtube-music`, 2026-12-25)
+Adds a YouTube Music provider (`ytmusic`) adapted from InnerTune (GPL-3.0; see `docs/INNERTUNE_ATTRIBUTION.md`). The whole app is now licensed GPL-3.0-only.
+| Check | Result |
+|---|---|
+| Parsing, normalization, caching, timeouts, cancellation, error mapping, stream choice, fallback (fake responses) | tests pass |
+| Resolve-before-queue, never queueing an unplayable track, next/previous, seek, queue add/next, expired-stream recovery (fake native player) | tests pass |
+| Search against real YouTube Music | **NOT TESTED** (network blocked here) |
+| Stream resolution / audio playback of a YouTube Music song | **NOT TESTED**, expect failures (see `MOBILE_KNOWN_ISSUES.md`) |
+| Settings toggle, suggestion chips, banner, artwork on a device | **NOT TESTED** (compiles and bundles) |
+| Android build / APK | **NOT RUN** (no Android SDK here; CI builds only `main`) |

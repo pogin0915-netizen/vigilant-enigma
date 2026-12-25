@@ -58,6 +58,14 @@ const globalTimers: Timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) =
 
 const NATIVE_LOOP: Record<RepeatMode, NativeLoop> = { off: "none", one: "single", all: "all" };
 
+/**
+ * A track can be queued when its provider can play audio inside Sonora and, for streamed providers, it already carries
+ * the address it will be played from (an unresolved search result is never queued, so it can never be shown as playing).
+ */
+export function canQueue(t: Track): boolean {
+  return getCapabilities(t.provider).canPlayAudio && (t.provider !== "ytmusic" || (typeof t.uri === "string" && t.uri !== ""));
+}
+
 export interface QueuePlayerOptions {
   time?: TimeSource;
   timers?: Timers;
@@ -109,7 +117,7 @@ export class QueuePlayer {
   /** Tracks whose provider cannot play inside Sonora are skipped rather than faked. */
   async playQueue(tracks: Track[], startIndex = 0): Promise<void> {
     const wanted = tracks[startIndex];
-    const playable = tracks.filter((t) => getCapabilities(t.provider).canPlayAudio);
+    const playable = tracks.filter(canQueue);
     if (playable.length === 0) {
       this.fail("None of these tracks can be played inside Sonora.");
       return;
@@ -184,7 +192,7 @@ export class QueuePlayer {
   }
 
   add(track: Track): void {
-    if (!getCapabilities(track.provider).canPlayAudio) return;
+    if (!canQueue(track)) return;
     const empty = this.queue.snapshot.items.length === 0;
     this.queue.add(track);
     if (empty) {
@@ -197,7 +205,7 @@ export class QueuePlayer {
   }
 
   playNext(track: Track): void {
-    if (!getCapabilities(track.provider).canPlayAudio) return;
+    if (!canQueue(track)) return;
     const empty = this.queue.snapshot.items.length === 0;
     this.queue.playNext(track);
     if (empty) {
@@ -384,7 +392,8 @@ export class QueuePlayer {
     this.loadTimer = this.timers.set(() => {
       this.loadTimer = undefined;
       const t = this.queue.current;
-      this.fail(`Could not load ${t ? `“${t.title}”` : "this track"} (file missing or unsupported).`);
+      const why = t?.provider === "ytmusic" ? "YouTube Music did not send the audio; the link may have expired or been refused" : "file missing or unsupported";
+      this.fail(`Could not load ${t ? `“${t.title}”` : "this track"} (${why}).`);
     }, this.loadTimeoutMs);
   }
 
