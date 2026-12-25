@@ -1,13 +1,15 @@
-import type { ProviderId } from "@sonora/core/providers/types";
+import type { ProviderId, Track } from "@sonora/core/providers/types";
 import type { SearchOutcome } from "@sonora/core/search/unified";
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { playTracks } from "../platform/player";
 import { loadSearchHistory, saveSearchHistory, unifiedSearch } from "../platform/search";
+import { innertube } from "../platform/youtubeMusic";
 import { libraryStore, type LibraryTrack } from "../state/library";
+import { settings, settingsStore } from "../state/settings";
 import { colors, radius, space, type } from "../theme";
 import { useStore } from "../util/store";
-import { Artwork, Chip, Empty, Icon } from "../ui/kit";
+import { Artwork, Button, Chip, Empty, Icon } from "../ui/kit";
 import { Aurora, Card, Tap, hueOf } from "../ui/glass";
 import { TrackList } from "../ui/TrackList";
 
@@ -22,6 +24,9 @@ const DURATIONS = [
 
 export function SearchScreen() {
   const lib = useStore(libraryStore);
+  const ytOn = useStore(settingsStore).youtubeMusic;
+  const [searchingRemote, setSearchingRemote] = useState(false);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [q, setQ] = useState("");
   const [artist, setArtist] = useState("");
   const [album, setAlbum] = useState("");
@@ -47,15 +52,44 @@ export function SearchScreen() {
     const ctl = new AbortController();
     const d = DURATIONS.find((x) => x.id === dur) ?? DURATIONS[0];
     const timer = setTimeout(() => {
+      const filters = { artist, album, ...(d.min !== undefined ? { minDurationMs: d.min } : {}), ...(d.max !== undefined ? { maxDurationMs: d.max } : {}) };
+      const remote = ytOn && (sources.length === 0 || sources.includes("ytmusic"));
+      const done = (o: SearchOutcome) => !ctl.signal.aborted && setOutcome(o);
+      // Phone songs appear at once; YouTube Music results are added when they arrive (or fail).
+      if (remote) {
+        setSearchingRemote(true);
+        void unifiedSearch.run(query, { ...filters, providers: ["local"] }, ctl.signal, { recordHistory: false }).then(done);
+      } else setSearchingRemote(false);
       void unifiedSearch
-        .run(query, { providers: sources, artist, album, ...(d.min !== undefined ? { minDurationMs: d.min } : {}), ...(d.max !== undefined ? { maxDurationMs: d.max } : {}) }, ctl.signal, { recordHistory: false })
-        .then((o) => !ctl.signal.aborted && setOutcome(o));
+        .run(query, { ...filters, providers: sources }, ctl.signal, { recordHistory: false })
+        .then(done)
+        .finally(() => !ctl.signal.aborted && setSearchingRemote(false));
     }, 220);
     return () => {
       clearTimeout(timer);
       ctl.abort();
     };
-  }, [q, artist, album, dur, sources, lib.tracks]);
+  }, [q, artist, album, dur, sources, lib.tracks, ytOn]);
+
+  // Typing suggestions from YouTube Music, only while it is switched on.
+  useEffect(() => {
+    const query = q.trim();
+    if (!ytOn || query.length < 2 || !focused) {
+      setSuggestions([]);
+      return;
+    }
+    const ctl = new AbortController();
+    const timer = setTimeout(() => {
+      innertube
+        .suggestions(query, { signal: ctl.signal })
+        .then((r) => !ctl.signal.aborted && setSuggestions(r.queries.filter((x) => x.toLowerCase() !== query.toLowerCase()).slice(0, 6)))
+        .catch(() => !ctl.signal.aborted && setSuggestions([]));
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      ctl.abort();
+    };
+  }, [q, ytOn, focused]);
 
   const commit = () => {
     if (q.trim()) {
@@ -66,19 +100,21 @@ export function SearchScreen() {
     }
   };
 
-  const songs = useMemo(() => (outcome?.merged ?? []).filter((t): t is LibraryTrack => t.provider === "local"), [outcome]);
+  const songs = useMemo<Track[]>(() => (outcome?.merged ?? []).filter((t) => t.provider === "local" || t.provider === "ytmusic"), [outcome]);
+  // Artist and album shortcuts group the songs on this phone only.
+  const localSongs = useMemo(() => songs.filter((t): t is LibraryTrack => t.provider === "local"), [songs]);
   const { artists, albums } = useMemo(() => {
     const n = norm(q.trim());
     const group = (key: (t: LibraryTrack) => string | undefined) => {
       const m = new Map<string, LibraryTrack[]>();
-      for (const t of songs) {
+      for (const t of localSongs) {
         const k = key(t);
         if (k) m.set(k, [...(m.get(k) ?? []), t]);
       }
       return [...m.entries()].filter(([k]) => n !== "" && norm(k).includes(n));
     };
     return { artists: group((t) => t.artists[0]), albums: group((t) => t.album) };
-  }, [songs, q]);
+  }, [localSongs, q]);
   const topArtists = useMemo(() => {
     const m = new Map<string, { count: number; id: string }>();
     for (const t of lib.tracks) {
@@ -120,6 +156,7 @@ export function SearchScreen() {
           ))}
         </View>
       ) : null}
+      {searchingRemote ? <Text style={[type.tiny, { paddingHorizontal: space.lg }]}>Searching YouTube Music…</Text> : null}
       {songs.length > 0 ? <Text style={[type.tiny, { paddingHorizontal: space.lg }]}>SONGS</Text> : null}
     </View>
   );
@@ -131,7 +168,7 @@ export function SearchScreen() {
         <Text style={[type.title, { fontSize: 32, letterSpacing: -0.8 }]}>Search</Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, backgroundColor: colors.surfaceStrong, borderRadius: radius.pill, paddingHorizontal: space.lg, borderWidth: 1.5, borderColor: focused ? colors.accent : colors.border }}>
           <Icon name="search" size={20} color={focused ? colors.accent : colors.textDim} />
-          <TextInput value={q} onChangeText={setQ} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onSubmitEditing={commit} placeholder="Songs, artists, albums" placeholderTextColor={colors.textFaint} style={{ flex: 1, color: colors.text, paddingVertical: 14, fontSize: 16 }} autoCorrect={false} accessibilityLabel="Search your music" returnKeyType="search" />
+          <TextInput value={q} onChangeText={setQ} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onSubmitEditing={commit} placeholder={ytOn ? "Songs, artists, albums, YouTube Music" : "Songs, artists, albums"} placeholderTextColor={colors.textFaint} style={{ flex: 1, color: colors.text, paddingVertical: 14, fontSize: 16 }} autoCorrect={false} accessibilityLabel="Search your music" returnKeyType="search" />
           {q ? (
             <Pressable onPress={() => setQ("")} accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={10}>
               <Icon name="close-circle" size={18} color={colors.textDim} />
@@ -149,16 +186,26 @@ export function SearchScreen() {
             <Pressable onPress={() => setShowWhy((v) => !v)} accessibilityRole="button" accessibilityLabel={showWhy ? "Hide why some sources are off" : "Show why some sources are off"} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <Icon name={showWhy ? "chevron-down" : "information-circle-outline"} size={16} color={colors.textDim} />
               <Text style={type.tiny}>
-                {unavailable.map((u) => u.name).join(", ")} {unavailable.length === 1 ? "is" : "are"} not connected. {showWhy ? "Hide" : "Why?"}
+                {unavailable.map((u) => u.name).join(", ")} {unavailable.length === 1 ? "is" : "are"} {unavailable.every((u) => u.id === "ytmusic") ? "turned off" : "not connected"}. {showWhy ? "Hide" : "Why?"}
               </Text>
             </Pressable>
             {showWhy
               ? unavailable.map((u) => (
-                  <Text key={u.id} style={type.tiny}>
-                    {u.name}: {u.status.reason}
-                  </Text>
+                  <View key={u.id} style={{ gap: space.sm }}>
+                    <Text style={type.tiny}>
+                      {u.name}: {u.status.reason}
+                    </Text>
+                    {u.id === "ytmusic" ? <Button label="Turn on YouTube Music" icon="logo-youtube" kind="ghost" onPress={() => settings.set({ youtubeMusic: true })} /> : null}
+                  </View>
                 ))
               : null}
+          </View>
+        ) : null}
+        {suggestions.length > 0 ? (
+          <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+            {suggestions.map((x) => (
+              <Chip key={x} label={x} compact onPress={() => setQ(x)} />
+            ))}
           </View>
         ) : null}
         {showFilters ? (
@@ -204,7 +251,7 @@ export function SearchScreen() {
           )}
         </ScrollView>
       ) : (
-        <TrackList tracks={songs} header={header} empty={<Empty title="No matches" hint={`Nothing on this device matches “${q}”.`} />} />
+        <TrackList tracks={songs} header={header} empty={<Empty title="No matches" hint={searchingRemote ? "Still searching YouTube Music…" : `Nothing matches “${q}”.`} />} />
       )}
     </View>
   );

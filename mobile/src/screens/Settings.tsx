@@ -2,7 +2,7 @@ import { describeTarget, FPS_TARGETS, PERF_PROFILES, PROFILES } from "@sonora/co
 import { PROVIDER_CAPABILITIES } from "@sonora/core/providers/capabilities";
 import type { ProviderId } from "@sonora/core/providers/types";
 import React, { useState } from "react";
-import { ScrollView, Switch, Text, View } from "react-native";
+import { Linking, ScrollView, Switch, Text, View } from "react-native";
 import { lyricsService } from "../platform/lyrics";
 import { perfStore } from "../platform/perfMeter";
 import { getPlayer } from "../platform/player";
@@ -21,7 +21,7 @@ const PROVIDERS: { id: ProviderId; name: string; status: string }[] = [
   { id: "local", name: "This device", status: "Available" },
   { id: "spotify", name: "Spotify", status: "Not connected — integration not implemented yet" },
   { id: "soundcloud", name: "SoundCloud", status: "Not connected — integration not implemented yet" },
-  { id: "youtube", name: "YouTube Music", status: "Not investigated yet" },
+  { id: "ytmusic", name: "YouTube Music", status: "" },
 ];
 
 export function SettingsScreen() {
@@ -49,7 +49,7 @@ export function SettingsScreen() {
             return (
               <View key={p.id} style={{ padding: space.md, borderRadius: radius.md, backgroundColor: colors.surface, gap: 4 }}>
                 <Text style={type.body}>{p.name}</Text>
-                <Text style={type.small}>{p.status}</Text>
+                <Text style={type.small}>{p.id === "ytmusic" ? (st.youtubeMusic ? "On. Search and full-length playback through YouTube's unofficial interface." : "Off. Turn it on below to search it and play its songs.") : p.status}</Text>
                 {caps.notes.map((n) => (
                   <Text key={n} style={type.tiny}>
                     {n}
@@ -58,6 +58,12 @@ export function SettingsScreen() {
               </View>
             );
           })}
+          <Row
+            label="Use YouTube Music"
+            hint="Searches YouTube Music and streams its full songs. It uses YouTube's unofficial interface (no sign-in, no account), which may stop working at any time and may go against YouTube's Terms of Service. Turn it on only if you accept that. Not every song can be streamed."
+            value={st.youtubeMusic}
+            onChange={(v) => settings.set({ youtubeMusic: v })}
+          />
         </View>
       </Section>
 
@@ -100,6 +106,16 @@ export function SettingsScreen() {
         <View style={{ paddingHorizontal: space.lg }}>
           <Row label="Reduce motion" hint="Stops sparks, pulsing and twinkling in the constellation and lowers its frame rate." value={st.reducedMotion} onChange={(v) => settings.set({ reducedMotion: v })} />
           <Text style={[type.small, { marginTop: space.sm }]}>The constellation is never the only way to read lyrics: switch to the plain lyrics view any time.</Text>
+        </View>
+      </Section>
+
+      <Section title="About and licenses">
+        <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
+          <Text style={type.small}>Sonora is free software under the GNU General Public License v3.0. You may use, study, change and share it under that license; the full source code of this app is public.</Text>
+          <Text style={type.small}>YouTube Music support is adapted from InnerTune by Zion Huang and InnerTune contributors (GPL-3.0), which in turn credits ViMusic. Sonora's changes are marked in each adapted file.</Text>
+          <Button label="InnerTune on GitHub" kind="ghost" icon="logo-github" onPress={() => void Linking.openURL("https://github.com/z-huang/InnerTune")} />
+          <Button label="Sonora source code" kind="ghost" icon="logo-github" onPress={() => void Linking.openURL("https://github.com/pogin0915-netizen/vigilant-enigma")} />
+          <Button label="Read the GPL-3.0" kind="ghost" onPress={() => void Linking.openURL("https://www.gnu.org/licenses/gpl-3.0.html")} />
         </View>
       </Section>
 

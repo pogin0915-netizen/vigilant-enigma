@@ -24,6 +24,8 @@ export interface SettingsState {
   /** Spread line-synced lyrics over words. Always labelled "estimated" in the UI. */
   estimateWordTiming: boolean;
   reducedMotion: boolean;
+  /** Search and play YouTube Music (unofficial interface). Off until the person turns it on. */
+  youtubeMusic: boolean;
   /** Manually moved/locked nodes: trackId -> nodeId -> normalized position. */
   manualNodes: Record<string, Record<string, { x: number; y: number }>>;
   /** Personal timing nudge per track in ms (never replaces provider data). */
@@ -52,6 +54,7 @@ export const settingsStore = createStore<SettingsState>({
   lyricsView: "constellation",
   estimateWordTiming: true,
   reducedMotion: false,
+  youtubeMusic: false,
   manualNodes: {},
   timingOffsets: {},
   compositions: {},
@@ -174,6 +177,7 @@ export function validateSettings(raw: unknown): Partial<SettingsState> | undefin
   if (r.lyricsView === "lines" || r.lyricsView === "constellation") out.lyricsView = r.lyricsView;
   if (typeof r.estimateWordTiming === "boolean") out.estimateWordTiming = r.estimateWordTiming;
   if (typeof r.reducedMotion === "boolean") out.reducedMotion = r.reducedMotion;
+  if (typeof r.youtubeMusic === "boolean") out.youtubeMusic = r.youtubeMusic;
   if (r.manualNodes && typeof r.manualNodes === "object") out.manualNodes = r.manualNodes as SettingsState["manualNodes"];
   if (r.timingOffsets && typeof r.timingOffsets === "object") out.timingOffsets = r.timingOffsets as SettingsState["timingOffsets"];
   if (r.compositions && typeof r.compositions === "object") out.compositions = sanitizeMap(r.compositions, sanitizeComposition);

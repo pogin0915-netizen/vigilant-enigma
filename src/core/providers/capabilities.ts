@@ -53,6 +53,21 @@ export const PROVIDER_CAPABILITIES: Record<ProviderId, ProviderCapabilities> = {
       "Synchronized lyric visuals for Deezer are disabled until Deezer's terms have been verified to allow them.",
     ],
   },
+  ytmusic: {
+    // Full songs, when YouTube agrees to give a stream for that song at the moment it is played. Search results are
+    // not promises: a song that cannot be streamed is reported as unavailable and is never queued.
+    canPlayAudio: true,
+    canReadPosition: true,
+    canSeek: true,
+    canAccessPlaylists: false,
+    canSearch: true,
+    canProvideAudioAnalysis: false,
+    lyricsVisualSync: "unverified",
+    notes: [
+      "Synchronized lyric visuals for YouTube Music are disabled until YouTube's terms have been verified to allow them.",
+      "YouTube Music is reached through YouTube's unofficial interface. It can stop working without notice, and using it outside YouTube's own apps may go against YouTube's Terms of Service.",
+    ],
+  },
   youtube: {
     canPlayAudio: false,
     canReadPosition: false,

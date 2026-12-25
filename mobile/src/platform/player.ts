@@ -1,14 +1,19 @@
 import { QueuePlayer, type QueuePlayerState } from "@sonora/core/playback/nativeQueue";
+import { enqueueResolving, isStreamed, playTracksResolving, recoverStreamedTrack, type RemotePlayDeps } from "@sonora/core/playback/remotePlay";
 import type { LyricsTimeline } from "@sonora/core/lyrics/timeline";
 import type { Track } from "@sonora/core/providers/types";
 import { setAudioModeAsync } from "expo-audio";
 import { useEffect, useState } from "react";
 import { PermissionsAndroid, Platform } from "react-native";
 import { library } from "../state/library";
+import { showNotice } from "../state/playbackNotice";
 import { ExpoPlaylist } from "./ExpoPlaylist";
+import { streamResolver } from "./youtubeMusic";
 
 let instance: QueuePlayer | undefined;
 let lastRecordedId: string | undefined;
+/** Streamed songs already retried after a failed load, so a song YouTube keeps refusing is not retried forever. */
+const retried = new Set<string>();
 
 /** The single app-wide player. Created lazily so importing this module never touches native code. */
 export function getPlayer(): QueuePlayer {
@@ -26,9 +31,17 @@ export function getPlayer(): QueuePlayer {
       const id = s.track?.id;
       if (id && s.status === "playing" && id !== lastRecordedId) {
         lastRecordedId = id;
-        library.recordPlay(id);
+        if (s.track?.provider === "local") library.recordPlay(id);
       }
       if (!id) lastRecordedId = undefined;
+      // A streamed song that failed to load usually has an expired address: ask YouTube again, once.
+      if (s.status === "error" && s.track && isStreamed(s.track) && !retried.has(s.track.id)) {
+        retried.add(s.track.id);
+        void recoverStreamedTrack(remoteDeps(), s.queue.items, s.queue.currentIndex);
+      } else if (s.status === "error" && s.track && isStreamed(s.track)) {
+        showNotice({ kind: "error", message: `Can't play “${s.track.title}”. YouTube Music did not give a working stream.` });
+      }
+      if (s.status === "playing" && s.track) retried.delete(s.track.id);
     });
   }
   return instance;
@@ -81,9 +94,28 @@ export async function ensureNotificationPermission(): Promise<void> {
   }
 }
 
+function remoteDeps(): Omit<RemotePlayDeps, "onStarted"> {
+  return { player: getPlayer(), streams: streamResolver, notify: showNotice };
+}
+
+let current: { cancel(): void } | undefined;
+
+/**
+ * Play a list from `index`. Phone songs start at once; YouTube Music songs are first asked for a stream, and a
+ * song that cannot be streamed is reported instead of being queued.
+ */
 export function playTracks(tracks: Track[], index: number): void {
   void ensureNotificationPermission();
-  void getPlayer().playQueue(tracks, index);
+  current?.cancel();
+  current = playTracksResolving(remoteDeps(), tracks, index);
+}
+
+export function addToQueue(track: Track): void {
+  void enqueueResolving(remoteDeps(), track, "end");
+}
+
+export function playNextInQueue(track: Track): void {
+  void enqueueResolving(remoteDeps(), track, "next");
 }
 
 /**

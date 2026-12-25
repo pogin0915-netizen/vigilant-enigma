@@ -2,6 +2,7 @@
   "name": "sonora",
   "productName": "Sonora",
   "version": "0.3.0",
+  "license": "GPL-3.0-only",
   "description": "Music player with a constellation lyrics experience (desktop)",
   "main": "dist-electron/main.js",
   "private": true,

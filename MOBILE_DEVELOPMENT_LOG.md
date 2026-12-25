@@ -130,3 +130,12 @@ The screens felt plain: flat rows, small squares, no color. The look was redone 
 - Behaviour is unchanged (same stores, same player calls). "Shuffle" on a playlist/album/artist turns shuffle on; "Play" leaves the shuffle setting alone.
 - Checked: tsc, ESLint, 413 unit tests, and a Chromium render of every screen with react-native-web and a fake library (layout and colors only). **Not seen on a phone**: react-native-web is not React Native, so spacing, the native-thread animation, text wrapping and frame rate on your phone are unverified. Aurora uses about 70 plain views per screen (no blur, no canvas).
 - The covers are still generated from the song id (letter and colors). Reading real embedded cover art from files is not built yet; that would make this look much better.
+
+
+## 2026-12-25: YouTube Music provider (branch feat/innertube-youtube-music)
+- Read InnerTune's `innertube` module and ported search, suggestions, album pages, artwork, track ids and stream resolution to TypeScript in `src/core/innertube/` (no Kotlin module needed; plain `fetch`). Removed login/cookies and the Piped fallback; no API keys are committed (read from the site at run time).
+- New provider id `ytmusic`, opt-in in Settings (off by default). `Track` gained `uriHeaders`/`uriExpiresAt`; `QueuePlayer` refuses a streamed track that has no stream address; `playTracks` resolves streams first, queues only what can be streamed, reports why otherwise, and retries an expired stream once.
+- Unified search: `ranked` providers keep the source's own ranking; sources left out of a filter are no longer queried; the cache key includes which sources are on.
+- UI: Settings toggle and credits, suggestion chips, "Turn on YouTube Music" in the search Why? area, real artwork, status banner above the mini-player.
+- Licensing: GPL-3.0 `LICENSE`, `docs/INNERTUNE_ATTRIBUTION.md`, `THIRD_PARTY_LICENSES.md` + `tools/license-audit.mjs`, `license` fields, per-file headers.
+- Not testable here: anything against real YouTube; see `MOBILE_KNOWN_ISSUES.md`.

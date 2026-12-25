@@ -17,6 +17,11 @@ export interface SearchProvider {
   readonly name: string;
   status(): ProviderStatus;
   search(query: string, signal?: AbortSignal): Promise<Track[]>;
+  /**
+   * The source already ranks its results (a streaming catalogue). They are kept even when the words do not appear
+   * in the title or artist (a corrected spelling, an alias), and keep the source's own order between ties.
+   */
+  readonly ranked?: boolean;
 }
 
 export interface SearchFilters {
@@ -144,7 +149,10 @@ export class UnifiedSearch {
     if (q === "") return { query: q, results: [], merged: [], fromCache: false };
     if (opts.recordHistory !== false) this.remember(q);
     const wanted = filters.providers && filters.providers.length > 0 ? new Set(filters.providers) : undefined;
-    const key = norm(q);
+    // A source the person left out is not asked at all (a slow streaming source must not delay a phone-only search).
+    // The cache key records which sources were asked and which were switched on, so turning a source on takes effect at once.
+    const asked = this.providers.filter((p) => !wanted || wanted.has(p.id));
+    const key = `${norm(q)}\u0000${asked.map((p) => `${p.id}${p.status().available ? "+" : "-"}`).join(",")}`;
     const hit = this.cache.get(key);
     let results: ProviderResult[];
     let fromCache = false;
@@ -152,7 +160,7 @@ export class UnifiedSearch {
       results = hit.results;
       fromCache = true;
     } else {
-      results = await Promise.all(this.providers.map((p) => this.one(p, q, signal)));
+      results = await Promise.all(this.providers.map((p) => (asked.includes(p) ? this.one(p, q, signal) : Promise.resolve({ id: p.id, name: p.name, tracks: [] as Track[], state: "skipped" as const, message: "Not selected in the filter." }))));
       // Only cache complete answers, so a temporary failure is retried on the next search.
       if (results.every((r) => r.state !== "error")) {
         this.cache.delete(key);
@@ -169,12 +177,13 @@ export class UnifiedSearch {
       return { ...r, tracks: applyFilters(r.tracks, filters) };
     });
     const seen = new Set<string>();
+    const rankedIds = new Set(this.providers.filter((p) => p.ranked).map((p) => p.id));
     const merged = shown
-      .flatMap((r) => r.tracks)
-      .filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)))
-      .map((t) => ({ t, s: relevance(t, q) }))
+      .flatMap((r) => r.tracks.map((t, rank) => ({ t, rank: rankedIds.has(r.id) ? rank : undefined })))
+      .filter((x) => (seen.has(x.t.id) ? false : (seen.add(x.t.id), true)))
+      .map((x) => ({ ...x, s: x.rank === undefined ? relevance(x.t, q) : Math.max(1, relevance(x.t, q)) }))
       .filter((x) => x.s > 0)
-      .sort((a, b) => b.s - a.s || a.t.title.localeCompare(b.t.title))
+      .sort((a, b) => b.s - a.s || (a.rank !== undefined && b.rank !== undefined ? a.rank - b.rank : a.t.title.localeCompare(b.t.title)))
       .map((x) => x.t);
     return { query: q, results: shown, merged, fromCache };
   }
@@ -219,7 +228,9 @@ export function notConnectedReason(id: Exclude<ProviderId, "local">): string {
   const base =
     id === "youtube"
       ? "No YouTube integration exists yet."
-      : id === "deezer"
+      : id === "ytmusic"
+        ? "YouTube Music is turned off. Turn it on to search it and play its songs."
+        : id === "deezer"
         ? "Deezer search is not connected in this build."
         : `${id === "spotify" ? "Spotify" : "SoundCloud"} search is not connected: it needs your own developer client ID, and none is configured in this build.`;
   return [base, ...c.notes].join(" ");

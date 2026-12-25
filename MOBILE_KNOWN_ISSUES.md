@@ -49,7 +49,7 @@
 - Custom font files are not supported (React Native on Android here uses system families). Word spacing is emulated with extra spaces. Scroll speed can only be instant or smooth.
 - Lyrics offset sign: positive shows lyrics later. Per-song offset adds to the global one.
 - Discovery is simple counting on titles, artists, albums, folders and your play history. No genre (no tag reading). "You often play with" needs several listening sessions.
-- Search: only music on this device is searchable. Spotify, SoundCloud and YouTube Music are shown as unavailable with the reason.
+- Search: music on this device is always searchable; YouTube Music is searchable once switched on in Settings (see "YouTube Music" below). Spotify and SoundCloud are shown as unavailable with the reason.
 - Diagnostics log is in memory only (last 300 lines, secrets removed); it is lost when the app closes.
 - Settings import accepts only exported Sonora settings and ignores everything else; large arrangement libraries can make the export long.
 - Blocked: audio visualizer, EQ/crossfade/ReplayGain, playback speed, home-screen widgets, display refresh-rate request, tag/artwork reading (see `MOBILE_OVERHAUL_PROGRESS.md`).
@@ -59,3 +59,18 @@
 - Lyric timing: warnings only appear for lyrics fetched after this build (older saved lyrics do not know their recording length; use Refresh).
 - Landscape on a short phone (about 360 dp tall): the header, status, timing bar, mini-player and tab bar together take most of the height, the lyric list gets very little, and in the layout mock the timing bar still overlapped the dock by about 15 px. Portrait is fine. Not yet fixed.
 - Border light: not measured on a device. If it costs frames, lower tail length or switch the edge style to Soft glow; the quality governor also drops the blur and halves the segment count under load.
+
+## YouTube Music (branch feat/innertube-youtube-music, 2026-12-25)
+Everything below is **UNVERIFIED against real YouTube**: the build environment cannot reach music.youtube.com, so search, suggestions, stream resolution and playback were only tested against hand-written fake responses (see `tests/innertube.test.ts`, `tests/remotePlay.test.ts`) and never on a device.
+- **Terms of service.** The feature uses YouTube's unofficial "Innertube" interface, as InnerTune does. This very likely conflicts with YouTube's Terms of Service. It is off by default, needs no account (no sign-in, no cookies), and Settings says so in plain words before it is turned on. Do not publish a build with it on by default.
+- **Streaming is the fragile part.** YouTube changes this interface without notice and increasingly requires proof-of-origin tokens that Sonora does not have. Expect some or all songs to fail with "can't play" until proven otherwise on a phone. InnerTune's Piped fallback was deliberately not ported, and ciphered formats are reported as unsupported (no deciphering code).
+- InnerTune's client versions and user agents (IOS 19.29.1, TV embedded 2.0) are copied from a Nov 2025 snapshot and are probably stale; the web client's key/version/visitor id are read from music.youtube.com at run time (if that page cannot be read, requests go out without a key).
+- InnerTune fetches audio in 512 KB range chunks to avoid throttling; expo-audio streams the URL normally, so playback may be throttled or stop early on some songs.
+- A search result is not a promise: playability is checked only when you press play ("Getting it from YouTube Music…"). A song that cannot be streamed is reported and never queued. Search shows results YouTube ranks, including ones whose words do not appear in the title.
+- Playing a YouTube Music song queues that song plus up to 10 songs after it (those that can be streamed). Songs before it in the list are not queued. Stream addresses expire (hours); if a queued song fails to load, Sonora asks YouTube again once for the current song and restarts it from the beginning.
+- Only songs are shown. Artist and album search and album track lists exist in the client (`Innertube.search`, `.album`) with tests, but have no screen yet.
+- YouTube Music songs cannot be added to favorites or playlists (those hold phone files only), and plays are not recorded in history.
+- Constellation/lyric visual sync stays disabled for YouTube Music songs (`lyricsVisualSync: "unverified"`); lyrics lookup by title/artist behaves as for other tracks.
+- Artwork is loaded from YouTube's image servers over https when you view results.
+- Locale (`gl`/`hl`) comes from the phone's language and region setting.
+- ViMusic's license (which InnerTune says its `YouTube.kt` was modified from) could not be checked from the build environment.

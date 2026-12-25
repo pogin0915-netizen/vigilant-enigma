@@ -8,6 +8,9 @@ A music player with a constellation lyrics view: every word is a glowing node, l
 
 Status: Android app plus a large overhaul (performance engine, lyrics appearance, arrangement editor, themes, search, diagnostics). Written and unit-tested, but never run on a device. Some features are blocked by missing native modules and are listed honestly in `MOBILE_OVERHAUL_PROGRESS.md`. Read `MOBILE_STATUS.md` and `MOBILE_KNOWN_ISSUES.md` before relying on anything.
 
+## License
+Sonora is free software under the **GNU General Public License v3.0** (see `LICENSE`). YouTube Music support is adapted from [InnerTune](https://github.com/z-huang/InnerTune) by Zion Huang and InnerTune contributors (GPL-3.0); see `docs/INNERTUNE_ATTRIBUTION.md` for what was adapted, what was changed, and what the license requires. Dependency licenses: `THIRD_PARTY_LICENSES.md`.
+
 ## Get an APK
 The "Android APK" workflow (`.github/workflows/android.yml`) builds on every push to `main`, or run it by hand from the Actions tab.
 When it finishes, the APKs are in the run's **Artifacts** (`sonora-android-apks`) and on the `apk` branch.
