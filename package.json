@@ -4,7 +4,7 @@
   "version": "0.3.0",
   "license": "GPL-3.0-only",
   "description": "Music player with a constellation lyrics experience (desktop)",
-  "main": "dist-electron/main.js",
+  "main": "dist-electron/electron/main.js",
   "private": true,
   "scripts": {
     "dev": "vite",
@@ -46,7 +46,10 @@
     "files": [
       "dist/**",
       "dist-electron/**",
-      "package.json"
+      "package.json",
+      "LICENSE",
+      "THIRD_PARTY_LICENSES.md",
+      "docs/INNERTUNE_ATTRIBUTION.md"
     ],
     "win": {
       "target": [

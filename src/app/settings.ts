@@ -33,6 +33,8 @@ export interface AppSettings {
   artworkGlow: number;
   sidebarCompact: boolean;
   notifications: boolean;
+  /** Search and play YouTube Music through its unofficial interface. Off until the person turns it on. */
+  youtubeMusic: boolean;
 }
 
 export type VisualizerMode = "bars" | "mirror" | "wave" | "circle" | "ambient";
@@ -65,6 +67,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   artworkGlow: 0.5,
   sidebarCompact: false,
   notifications: true,
+  youtubeMusic: false,
 };
 
 export function sanitizeSettings(raw: unknown): Partial<AppSettings> | undefined {
@@ -102,6 +105,7 @@ export function sanitizeSettings(raw: unknown): Partial<AppSettings> | undefined
   if (typeof r.artworkGlow === "number" && Number.isFinite(r.artworkGlow)) out.artworkGlow = Math.max(0, Math.min(1, r.artworkGlow));
   if (typeof r.sidebarCompact === "boolean") out.sidebarCompact = r.sidebarCompact;
   if (typeof r.notifications === "boolean") out.notifications = r.notifications;
+  if (typeof r.youtubeMusic === "boolean") out.youtubeMusic = r.youtubeMusic;
   return out;
 }
 

@@ -74,6 +74,7 @@ function SecretField({ id, label, placeholder, status, help, children, onChanged
 
 const MATRIX: { id: keyof typeof PROVIDER_CAPABILITIES; name: string; search: string; play: string; visuals: string; note: string }[] = [
   { id: "local", name: "Your music folders", search: "Yes", play: "Yes, full songs", visuals: "Yes", note: "Real spectrum and equalizer apply to these." },
+  { id: "ytmusic", name: "YouTube Music", search: "Yes, when turned on (no key)", play: "Full songs, when YouTube allows it", visuals: "Off (terms not verified)", note: "Unofficial interface: it can stop working at any time." },
   { id: "deezer", name: "Deezer", search: "Yes, no key", play: "30-second previews only", visuals: "Off (terms not verified)", note: "Lyrics are not synced for previews." },
   { id: "youtube", name: "YouTube", search: "Yes, with your API key", play: "No (links only)", visuals: "Off", note: "The API does not allow playing the audio." },
   { id: "spotify", name: "Spotify", search: "Yes, after sign-in", play: "No (links only)", visuals: "Never (Spotify policy)", note: "Catalogue only." },
@@ -83,11 +84,16 @@ const MATRIX: { id: keyof typeof PROVIDER_CAPABILITIES; name: string; search: st
 export function IntegrationsPanel() {
   const v = useStore(vaultStore);
   const [deezer, setDeezer] = useState("");
+  const yt = useStore(settingsStore).youtubeMusic;
   useEffect(() => void refreshVault(), []);
   const find = (id: "youtube" | "spotify") => v.items.find((x) => x.id === id);
   const b = getBridge();
   return (
     <>
+      <Section title="YouTube Music" note="Searches YouTube Music and plays its full songs inside Sonora. It uses YouTube's unofficial interface (the same one the open-source InnerTune app uses). No account, key or cookie is used. YouTube can change or block it without notice, some songs will not play, and using it this way may go against YouTube's Terms of Service. Turn it on only if you accept that. The lyric visuals stay off for these songs.">
+        <ToggleRow label="Use YouTube Music" hint="Off by default" value={yt} onChange={(v) => settings.set({ youtubeMusic: v })} />
+        <p className="note">Adapted from <button type="button" className="link" onClick={() => void b?.openExternal("https://github.com/z-huang/InnerTune")}>InnerTune</button> by Zion Huang and contributors, under the GNU GPL v3.0. Sonora is licensed under the same license; its source code is <button type="button" className="link" onClick={() => void b?.openExternal("https://github.com/pogin0915-netizen/vigilant-enigma")}>public</button>.</p>
+      </Section>
       <Section title="Connections" note="Keys you enter here are encrypted with Windows' own protection for your account and stay on this PC. They survive restarts and updates, and are kept until you replace or remove them. They are never shown in full, never sent anywhere except the service they belong to, and never stored in the app files.">
         <Row label="Deezer" hint="Public search, no key needed">
           <button type="button" className="btn small ghost" disabled={!b} onClick={() => void (b as NonNullable<typeof b>).providerSearch("deezer", "test").then((r) => setDeezer(r.ok ? "Deezer answered normally." : r.error))}>Test connection</button>

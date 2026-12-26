@@ -33,7 +33,9 @@ All adapted files are under `src/core/innertube/`. Kotlin to TypeScript translat
 | `player.ts` | `models/response/PlayerResponse.kt`; `MusicService.kt` (audio format choice) | Fields read from a player response; format score = bitrate (sign by quality) + 10240 for webm | Only direct `https://*.googlevideo.com` URLs are accepted; signature-ciphered formats are reported unsupported (InnerTune relies on NewPipeExtractor for those; Sonora has no deciphering code) |
 | `types.ts` | `models/SongItem.kt`, `AlbumItem.kt`, `ArtistItem.kt`, `pages/*` | Shape of song/album/artist items | Simplified; Sonora-specific `ResolvedStream` |
 
-Files written for Sonora, **not** derived from InnerTune (they still carry the GPL header): `errors.ts`, `http.ts`, `session.ts`, `index.ts`, `src/core/providers/ytmusic.ts`, `src/core/playback/remotePlay.ts`, `mobile/src/platform/youtubeMusic.ts`, and the UI/state changes in `mobile/src`.
+Files written for Sonora, **not** derived from InnerTune (they still carry the GPL header): `errors.ts`, `http.ts`, `session.ts`, `index.ts`, `src/core/providers/ytmusic.ts`, `src/core/playback/remotePlay.ts`, `mobile/src/platform/youtubeMusic.ts`, `electron/ytmusic.ts` (Windows: main-process service and the `sonora-yt://` stream server), `src/shared/ytAddress.ts`, and the UI/state changes in `mobile/src` and `src/app`.
+
+The Windows app reuses the same `src/core/innertube/` code (compiled into the app by `tsconfig.electron.json`); nothing further was taken from InnerTune for it. The Windows installer ships `LICENSE`, `THIRD_PARTY_LICENSES.md` and this file (see `build.files` in `package.json`).
 
 ## Dependencies
 

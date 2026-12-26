@@ -27,9 +27,14 @@ export const CHANNELS = {
   spotifyDisconnect: "sonora:spotify:disconnect",
   providerSearch: "sonora:provider:search",
   setLyricsServer: "sonora:lyrics:set-server",
+  ytSearch: "sonora:yt:search",
+  ytSuggest: "sonora:yt:suggest",
+  ytPrepare: "sonora:yt:prepare",
 } as const;
 
 export const MEDIA_SCHEME = "sonora-media";
+/** Streams from YouTube Music, served by electron/ytmusic.ts. */
+export const YT_SCHEME = "sonora-yt";
 
 const ALLOWED_EXTERNAL_PROTOCOLS = new Set(["https:"]);
 

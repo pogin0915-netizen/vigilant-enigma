@@ -6,7 +6,7 @@ import { go } from "./nav";
 import { askText, type MenuItem } from "./menu";
 import { engine } from "./player";
 
-export const sourceLabel = (t: Track): string => (t.provider === "local" ? "On this PC" : t.provider === "deezer" ? "Deezer" : t.provider === "youtube" ? "YouTube" : t.provider === "spotify" ? "Spotify" : "SoundCloud");
+export const sourceLabel = (t: Track): string => (t.provider === "local" ? "On this PC" : t.provider === "deezer" ? "Deezer" : t.provider === "youtube" ? "YouTube" : t.provider === "ytmusic" ? "YouTube Music" : t.provider === "spotify" ? "Spotify" : "SoundCloud");
 
 /** Why a result cannot be played inside Sonora, in words for the person. */
 export const unplayableReason = (t: Track): string =>

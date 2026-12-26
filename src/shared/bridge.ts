@@ -24,7 +24,11 @@ export interface VaultStatus {
   encryptionAvailable: boolean;
 }
 
+import type { YtSong } from "../core/innertube";
+
 export type ProviderResponse = { ok: true; data: unknown } | { ok: false; status: number; error: string };
+
+export type YtSearchResult = { ok: true; songs: YtSong[] } | { ok: false; error: string };
 
 /** Typed view of the API exposed by electron/preload.ts. */
 export interface SonoraBridge {
@@ -55,6 +59,10 @@ export interface SonoraBridge {
   spotifyConnect(): Promise<{ ok: boolean; error?: string }>;
   spotifyDisconnect(): Promise<boolean>;
   providerSearch(provider: "deezer" | "youtube" | "spotify", query: string): Promise<ProviderResponse>;
+  /** YouTube Music (unofficial interface). Everything is done by the app, never by the page. */
+  ytSearch(query: string): Promise<YtSearchResult>;
+  ytSuggest(query: string): Promise<{ ok: true; queries: string[] } | { ok: false; error: string }>;
+  ytPrepare(videoId: string, fresh?: boolean): Promise<{ ok: true; durationMs?: number; expiresAt: number } | { ok: false; error: string }>;
 }
 
 declare global {

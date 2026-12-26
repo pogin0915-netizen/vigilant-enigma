@@ -9,3 +9,7 @@
 - No Spotify/SoundCloud credentials exist; integrations will need user-provided client IDs (see `.env.example`).
 - Preload channel names are duplicated by necessity (sandboxed preload).
 - Several `npm` deprecation warnings from electron-builder transitive deps; harmless.
+
+
+## YouTube Music on Windows (2026-12-26)
+Same caveats as the Android version (see `MOBILE_KNOWN_ISSUES.md`, "YouTube Music"): unofficial interface that may break or be blocked at any time, likely against YouTube's Terms of Service, opt-in, never run against real YouTube or inside Electron. Windows-specific: the 2 MB piece size and the `sonora-yt://` scheme are untested in Chromium; if a song starts and then stalls or cannot seek, that is the first suspect.

@@ -1,8 +1,11 @@
 import { deezerTracks, spotifyTracks, youtubeTracks } from "@/core/providers/normalize";
 import type { ProviderId, Track } from "@/core/providers/types";
+import { youtubeMusicProvider } from "@/core/providers/ytmusic";
+import { ytStreamUrl } from "@/shared/ytAddress";
 import { localProvider, UnifiedSearch, type SearchProvider } from "@/core/search/unified";
 import { getBridge, type ProviderResponse, type VaultStatus } from "@/shared/bridge";
 import { libraryStore } from "./library";
+import { settingsStore } from "./settings";
 import { createStore } from "./store";
 
 /** What the Integrations screen and the search page know about the saved keys. Never contains a secret. */
@@ -31,8 +34,23 @@ function make(id: ProviderId, name: string, status: () => { available: boolean; 
 
 const noShell = () => getBridge() === undefined;
 
+/** YouTube Music search runs in the app's main process; the page only sends the words typed. */
+const ytClient = {
+  async searchSongs(query: string) {
+    const b = getBridge();
+    if (!b) throw new Error("YouTube Music needs the Sonora desktop app.");
+    const r = await b.ytSearch(query);
+    if (!r.ok) throw new Error(r.error);
+    return { items: r.songs };
+  },
+};
+const baseYt = youtubeMusicProvider({ client: ytClient, isEnabled: () => !noShell() && settingsStore.get().youtubeMusic });
+/** The desktop plays a YouTube Music song from sonora-yt://, which the app resolves when the song starts. */
+const ytMusic: SearchProvider = { ...baseYt, search: async (q, s) => (await baseYt.search(q, s)).map((t) => ({ ...t, uri: ytStreamUrl(t.providerTrackId) })) };
+
 export const searchProviders: SearchProvider[] = [
   localProvider(() => libraryStore.get().tracks),
+  ytMusic,
   make("deezer", "Deezer (30-second previews)", () => (noShell() ? { available: false, reason: "Needs the desktop app." } : { available: true }), (q, s) => remote("deezer", q, s, deezerTracks)),
   make(
     "youtube",

@@ -60,6 +60,8 @@ describe("desktop settings", () => {
     expect(s?.lrclibUrl).toBeUndefined();
     expect(s?.themeId).toBeUndefined();
     expect(sanitizeSettings(null)).toBeUndefined();
+    expect(sanitizeSettings({ youtubeMusic: true })?.youtubeMusic).toBe(true);
+    expect(sanitizeSettings({ youtubeMusic: "yes" })?.youtubeMusic).toBeUndefined();
   });
 });
 

@@ -2,7 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol, safeStorage, screen
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Readable } from "node:stream";
-import { CHANNELS, isAllowedFetchUrl, isSafeExternalUrl, lyricsServerHost, MEDIA_SCHEME, safeHeaders } from "./ipc";
+import { CHANNELS, isAllowedFetchUrl, isSafeExternalUrl, lyricsServerHost, MEDIA_SCHEME, safeHeaders, YT_SCHEME } from "./ipc";
+import { createYtService, localeFromTag, serveYtStream, type YtService } from "./ytmusic";
 import { challengeFor, cleanQuery, deezerSearch, exchangeCode, newState, newVerifier, refreshTokens, spotifyAuthUrl, spotifyProfileName, spotifyRedirectUri, spotifySearch, startCallbackServer, youtubeSearch, youtubeTest, type Fetcher, type ProviderResponse } from "./providers";
 import { isDocName, readDoc, writeDoc } from "./store";
 import { Updater } from "./updater";
@@ -11,7 +12,11 @@ import { DEFAULT_WINDOW, sanitizeWindowState, type WindowState } from "./window"
 import { AUDIO_TYPES, EMPTY_LIBRARY, parseRange, readCover, sanitizeLibrary, scanFolders, type LibraryFile, type LibraryTrack } from "./library";
 
 // Must run before the app is ready: lets the page play local files through sonora-media:// with seeking.
-protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
+protocol.registerSchemesAsPrivileged([
+  { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } },
+  // YouTube Music streams (see electron/ytmusic.ts): played by the page's <audio> element, seekable.
+  { scheme: YT_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
+]);
 
 const statePath = () => path.join(app.getPath("userData"), "window-state.json");
 
@@ -119,6 +124,7 @@ async function serveMedia(request: Request): Promise<Response> {
 const stateDir = () => path.join(app.getPath("userData"), "state");
 let vault: Vault;
 let updater: Updater;
+let yt: YtService;
 /** The one custom lyrics server host the person chose in Settings, if any. */
 let lyricsHost: string | undefined;
 
@@ -337,6 +343,22 @@ function registerIpc(): void {
     return s ? vault.set("spotify", { clientId: s.clientId }).ok : false;
   });
 
+  // YouTube Music: search, suggestions and "get this song ready". Only a query or a video id comes from the page.
+  ipcMain.handle(CHANNELS.ytSearch, async (e, query: unknown) => {
+    const q = cleanQuery(query);
+    if (!isTrustedSender(e) || !q) return { ok: false, error: "Type something to search for." };
+    return yt.search(q);
+  });
+  ipcMain.handle(CHANNELS.ytSuggest, async (e, query: unknown) => {
+    const q = cleanQuery(query);
+    if (!isTrustedSender(e) || !q) return { ok: false, error: "Type something to search for." };
+    return yt.suggest(q);
+  });
+  ipcMain.handle(CHANNELS.ytPrepare, async (e, videoId: unknown, fresh: unknown) => {
+    if (!isTrustedSender(e) || typeof videoId !== "string") return { ok: false, error: "Not allowed." };
+    return yt.prepare(videoId, fresh === true);
+  });
+
   ipcMain.handle(CHANNELS.providerSearch, async (e, provider: unknown, query: unknown): Promise<ProviderResponse> => {
     const q = cleanQuery(query);
     if (!isTrustedSender(e) || !q) return { ok: false, status: 0, error: "Type something to search for." };
@@ -403,6 +425,9 @@ if (!gotLock) {
     });
     updater = new Updater(app.getPath("userData"), app.getVersion(), app.isPackaged, Boolean(process.env.PORTABLE_EXECUTABLE_FILE), (st) => mainWindow?.webContents.send(CHANNELS.updateEvent, st));
     protocol.handle(MEDIA_SCHEME, serveMedia);
+    // Node's own fetch (not the browser stack) so that the User-Agent and Referer YouTube expects are sent as given.
+    yt = createYtService({ fetch: (url, init) => fetch(url, init as RequestInit), locale: localeFromTag(app.getLocale()) });
+    protocol.handle(YT_SCHEME, (request) => serveYtStream(request.url, request.headers.get("range"), { streams: yt.streams, fetch: (url, init) => fetch(url, init) }, request.signal));
     registerIpc();
     createWindow();
     updater.start();
