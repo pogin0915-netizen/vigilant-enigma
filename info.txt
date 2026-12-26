@@ -1,0 +1,2 @@
+run: 51898186445  sha: f9f75b6e3f9be27b2c4859ffef2705aae203c72b
+d9a909f353d7bee2b1ef75da606c8a371a4c17e7ede4066facaac00f232f3ae9  /tmp/tmp.NEnTIcQrz8/sonora-release.apk
