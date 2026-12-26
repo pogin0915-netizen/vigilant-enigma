@@ -134,5 +134,9 @@ export function youtubeTracks(json: unknown): Track[] {
   return out;
 }
 
-/** Can Sonora play this track's audio itself? Local files and Deezer previews yes; catalog-only results no. */
-export const isPlayable = (t: Track): boolean => t.uri !== undefined && (t.provider === "local" || t.provider === "deezer");
+/**
+ * Can Sonora play this track's audio itself? Local files, Deezer previews and YouTube Music songs yes; catalog-only
+ * results no. A YouTube Music song is "playable" in the sense that it is tried when played: if YouTube will not stream
+ * it, the player says why (see src/app/player.ts).
+ */
+export const isPlayable = (t: Track): boolean => t.uri !== undefined && (t.provider === "local" || t.provider === "deezer" || t.provider === "ytmusic");

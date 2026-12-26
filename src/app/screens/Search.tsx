@@ -7,6 +7,8 @@ import { searches, searchesStore } from "../collections";
 import { libraryStore } from "../library";
 import { go, navStore } from "../nav";
 import { refreshVault, unified, vaultStore } from "../providers";
+import { getBridge } from "@/shared/bridge";
+import { settings, settingsStore } from "../settings";
 import { useStore } from "../store";
 import { TrackTable } from "../TrackTable";
 
@@ -16,6 +18,8 @@ export function SearchScreen() {
   const nav = useStore(navStore);
   useStore(vaultStore);
   useStore(libraryStore);
+  const ytOn = useStore(settingsStore).youtubeMusic;
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const recent = useStore(searchesStore).list;
   const [text, setText] = useState(nav.query);
   const [picked, setPicked] = useState<Set<ProviderId>>(new Set());
@@ -53,7 +57,25 @@ export function SearchScreen() {
       clearTimeout(h);
       c.abort();
     };
-  }, [text, picked, vaultStore.get().items]);
+  }, [text, picked, vaultStore.get().items, ytOn]);
+
+  // Typing suggestions from YouTube Music, only while it is switched on.
+  useEffect(() => {
+    const q = text.trim();
+    const b = getBridge();
+    if (!ytOn || !b || q.length < 2) {
+      setSuggestions([]);
+      return;
+    }
+    let live = true;
+    const h = setTimeout(() => {
+      void b.ytSuggest(q).then((r) => live && setSuggestions(r.ok ? r.queries.filter((x) => x.toLowerCase() !== q.toLowerCase()).slice(0, 6) : []));
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(h);
+    };
+  }, [text, ytOn]);
 
   const shown = useMemo(() => {
     let t: Track[] = out?.merged ?? [];
@@ -88,14 +110,24 @@ export function SearchScreen() {
         <label className="inline"><input type="checkbox" checked={playableOnly} onChange={(e) => setPlayableOnly(e.target.checked)} /> Playable here only</label>
         <label className="inline">Sort <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}><option value="match">Best match</option><option value="title">Title</option><option value="artist">Artist</option><option value="length">Longest</option></select></label>
       </div>
-      {statuses.some((s) => !s.status.available && s.id !== "local") ? (
+      {suggestions.length > 0 ? (
+        <div className="chips" role="group" aria-label="Suggestions">
+          {suggestions.map((x) => (
+            <button key={x} type="button" className="chip" onClick={() => setText(x)}>{x}</button>
+          ))}
+        </div>
+      ) : null}
+      {!ytOn ? (
+        <p className="note">YouTube Music is off. <button type="button" className="link" onClick={() => settings.set({ youtubeMusic: true })}>Turn it on</button> to search it and play its songs (it uses YouTube's unofficial interface; read the note in Settings first).</p>
+      ) : null}
+      {statuses.some((s) => !s.status.available && s.id !== "local" && s.id !== "ytmusic") ? (
         <p className="note">Some sources are not connected. <button type="button" className="link" onClick={() => go("settings")}>Connect them in Settings</button>. Deezer works without a key.</p>
       ) : null}
 
       {text.trim().length < 2 ? (
         <div className="empty">
           <h2>Search everything in one place</h2>
-          <p>Your own library, Deezer previews, and (with your own keys) YouTube and Spotify links.</p>
+          <p>Your own library, Deezer previews, YouTube Music (when turned on), and (with your own keys) YouTube and Spotify links.</p>
           {recent.length > 0 ? (
             <div className="chips">
               {recent.map((r) => (

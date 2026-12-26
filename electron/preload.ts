@@ -30,6 +30,9 @@ const CH = {
   spotifyDisconnect: "sonora:spotify:disconnect",
   providerSearch: "sonora:provider:search",
   setLyricsServer: "sonora:lyrics:set-server",
+  ytSearch: "sonora:yt:search",
+  ytSuggest: "sonora:yt:suggest",
+  ytPrepare: "sonora:yt:prepare",
 } as const;
 
 const api = {
@@ -68,6 +71,9 @@ const api = {
   spotifyConnect: (): Promise<unknown> => ipcRenderer.invoke(CH.spotifyConnect),
   spotifyDisconnect: (): Promise<boolean> => ipcRenderer.invoke(CH.spotifyDisconnect),
   providerSearch: (provider: string, query: string): Promise<unknown> => ipcRenderer.invoke(CH.providerSearch, provider, query),
+  ytSearch: (query: string): Promise<unknown> => ipcRenderer.invoke(CH.ytSearch, query),
+  ytSuggest: (query: string): Promise<unknown> => ipcRenderer.invoke(CH.ytSuggest, query),
+  ytPrepare: (videoId: string, fresh?: boolean): Promise<unknown> => ipcRenderer.invoke(CH.ytPrepare, videoId, fresh === true),
 };
 
 contextBridge.exposeInMainWorld("sonora", api);

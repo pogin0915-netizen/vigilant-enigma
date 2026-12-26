@@ -3,6 +3,7 @@ import { PlaybackEngine, type PlaybackState } from "@/core/playback/engine";
 import type { Track } from "@/core/providers/types";
 import { useSyncExternalStore } from "react";
 import { audioGraph, graphStore } from "./audioGraph";
+import { getBridge } from "@/shared/bridge";
 import { settingsStore } from "./settings";
 
 /** Plays a local file with a hidden <audio> element. The element reports its position; the clock extrapolates between reports. */
@@ -31,7 +32,7 @@ export class HtmlAudioBackend implements PlaybackBackend {
       case 3:
         return "This file could not be decoded.";
       case 4:
-        return "This file could not be found or is not a supported format.";
+        return "This file could not be found or is not a supported format. (For YouTube Music: YouTube stopped sending the audio.)";
       default:
         return "Playback failed.";
     }
@@ -39,9 +40,10 @@ export class HtmlAudioBackend implements PlaybackBackend {
 
   async load(track: Track): Promise<void> {
     if (!track.uri) throw new Error("This track has no file to play.");
+    if (track.provider === "ytmusic") await this.prepareYoutubeMusic(track);
     // Files on this PC can pass through the analyser/equalizer (they are served with permission for that). Anything else plays directly.
     const wantAnalysis = track.provider === "local" && settingsStore.get().audioAnalysis;
-    const reason = track.previewOnly ? "Previews play directly, so there is no spectrum for them." : !settingsStore.get().audioAnalysis ? "Audio analysis is turned off in Settings." : "";
+    const reason = track.provider === "ytmusic" ? "YouTube Music songs play directly, so there is no spectrum for them." : track.previewOnly ? "Previews play directly, so there is no spectrum for them." : !settingsStore.get().audioAnalysis ? "Audio analysis is turned off in Settings." : "";
     try {
       await this.open(track.uri, wantAnalysis);
       if (wantAnalysis) {
@@ -54,6 +56,20 @@ export class HtmlAudioBackend implements PlaybackBackend {
       await this.open(track.uri, false);
       graphStore.set({ active: false, reason: "This file could not be opened for the spectrum, so it plays without it." });
     }
+  }
+
+  /**
+   * A YouTube Music song has no file: the app asks YouTube for a stream first, so that "YouTube would not give it"
+   * is reported with its real reason instead of as a broken file.
+   */
+  private async prepareYoutubeMusic(track: Track): Promise<void> {
+    const b = getBridge();
+    if (!b) throw new Error("YouTube Music needs the Sonora desktop app.");
+    if (!settingsStore.get().youtubeMusic) throw new Error("YouTube Music is turned off in Settings.");
+    const r = await b.ytPrepare(track.providerTrackId);
+    if (!r.ok) throw new Error(r.error);
+    // The search result may not have shown a length; the stream knows it.
+    if (track.durationMs <= 0 && r.durationMs) track.durationMs = r.durationMs;
   }
 
   private async open(uri: string, analysis: boolean): Promise<void> {
@@ -105,7 +121,7 @@ export class HtmlAudioBackend implements PlaybackBackend {
   }
 }
 
-export const engine = new PlaybackEngine((track) => (track.provider === "local" || (track.provider === "deezer" && track.uri) ? new HtmlAudioBackend() : undefined));
+export const engine = new PlaybackEngine((track) => (track.provider === "local" || ((track.provider === "deezer" || track.provider === "ytmusic") && track.uri) ? new HtmlAudioBackend() : undefined));
 engine.setVolume(settingsStore.get().volume);
 audioGraph.applyEq(settingsStore.get().eq);
 settingsStore.subscribe(() => audioGraph.applyEq(settingsStore.get().eq));

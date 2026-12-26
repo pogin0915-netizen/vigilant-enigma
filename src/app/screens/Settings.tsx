@@ -162,6 +162,7 @@ export function SettingsScreen() {
 
         <Section title="About">
           <p className="note">Sonora {version ? `desktop ${version}` : "(running in a browser)"}. Lyrics come from LRCLIB. Your music stays on this computer.</p>
+          <p className="note">Sonora is free software under the GNU General Public License v3.0. YouTube Music support is adapted from InnerTune by Zion Huang and InnerTune contributors (GPL-3.0). See LICENSE, docs/INNERTUNE_ATTRIBUTION.md and THIRD_PARTY_LICENSES.md in the source code: https://github.com/pogin0915-netizen/vigilant-enigma</p>
           <div className="row-actions">
             <button type="button" className="btn ghost small" onClick={() => settings.set({ constellation: DEFAULT_CONSTELLATION, motion: DEFAULT_SETTINGS.motion, perf: DEFAULT_SETTINGS.perf, sync: DEFAULT_SETTINGS.sync })}>
               Reset visual settings

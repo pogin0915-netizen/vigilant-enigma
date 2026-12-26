@@ -42,3 +42,13 @@ Workflow `.github/workflows/windows.yml` builds on `windows-latest` and publishe
 - **YouTube**: a Google Cloud API key with YouTube Data API v3 enabled.
 - **Spotify**: a client ID from a Spotify developer app whose redirect address is exactly `http://127.0.0.1:53682/callback`.
 - Never paste keys into chat or the repository; type them into Settings > Connections on the PC.
+
+
+## YouTube Music on Windows (branch `feat/innertube-youtube-music`, 2026-12-26)
+Ports the Android YouTube Music provider (adapted from InnerTune, GPL-3.0; `docs/INNERTUNE_ATTRIBUTION.md`) to the desktop app. **Nothing here has run in Electron or against real YouTube**: Electron cannot be launched and YouTube cannot be reached from the build environment.
+- **How it works.** The main process (`electron/ytmusic.ts`) does the searching and asks YouTube for a stream; the page only sends the typed words or a video id over IPC (`ytSearch`, `ytSuggest`, `ytPrepare`). The `<audio>` element plays `sonora-yt://s/<videoId>`, which the main process serves from YouTube with the headers YouTube expects, one piece (2 MB) per request so seeking works, and asks for a fresh address once if YouTube revokes it.
+- **Opt-in.** Settings > Integrations > "Use YouTube Music", off by default, with the Terms-of-Service warning next to it. No account, key or cookie. The YouTube Data API key is unrelated and still gives links only.
+- **Works in the app (as far as unit tests show):** search results beside the other sources (YouTube's own ranking kept), suggestions chips, artwork, play / pause / seek / next / previous / queue through the normal engine, a clear reason when a song cannot be streamed.
+- **Not verified:** all of the above in a real window; whether Chromium accepts the 2 MB partial answers while seeking; whether YouTube still hands out streams to this client (it increasingly requires tokens this app does not have; expect failures); the installer.
+- **Limits.** No spectrum/equalizer for these songs (they play directly) and lyric visuals stay off (terms not verified). A song's length is taken from the search row, or from the stream if the row had none. Only songs (no artist/album pages). A search result is marked playable before YouTube has agreed; the check happens when you press play.
+- **Build change.** `tsconfig.electron.json` now compiles `src/core` too (so the main process can use the shared client). The compiled entry point moved from `dist-electron/main.js` to `dist-electron/electron/main.js` (`package.json` "main" updated). The Windows workflow was not changed.
